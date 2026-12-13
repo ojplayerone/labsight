@@ -30,7 +30,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.12.0"
+VERSION = "1.12.1"
 
 problems = settings.validate()
 if problems:
