@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-14
+
+### Added
+- **UPS card** for UniFi UPS units (e.g. UPS 2U) on the UniFi Network page (new **Power** section) and a UPS tile on the Overview: battery %, runtime at the current load, load against the power budget, input/output voltage, power factor, charging, last battery self-test, the safe-shutdown point, "power back on" (outlet cycling when mains returns) and every outlet, battery-backed or surge-only, on or off. No new credentials: it uses the same UniFi API key, reading the classic `stat/device` call.
+- **UPS alerts**: on battery (warning; critical when the runtime nears the shutdown point + 5 min, or the battery is at 25% or less), battery fault, battery pack not ready, load at 80% or more, battery self-test overdue (info).
+- UPS units and their outlets in search, and a `power` block in `/api/v1/summary`.
+
+### Changed
+- Search ranks whole-word and word-start matches first ("ups" finds the UPS before "Backups" or "Upstairs").
+
 ## [1.13.0] - 2026-12-14
 
 ### Added
@@ -220,7 +230,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/ojplayerone/labsight/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/ojplayerone/labsight/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ojplayerone/labsight/compare/v1.12.0...v1.12.1
 [1.4.0]: https://github.com/ojplayerone/labsight/compare/v1.3.1...v1.4.0

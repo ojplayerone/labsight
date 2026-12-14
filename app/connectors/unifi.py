@@ -1,5 +1,7 @@
 """UniFi Network official Integration API (API key from Settings > Integrations).
-Reads devices with live statistics, ports and radios, clients, networks (VLANs) and Wi-Fi."""
+Reads devices with live statistics, ports and radios, clients, networks (VLANs) and Wi-Fi.
+UniFi UPS units (battery, runtime, load, outlets) come from the classic stat/device call, which
+accepts the same read-only API key; if it doesn't, the UPS list is just empty."""
 
 from __future__ import annotations
 
@@ -32,6 +34,50 @@ def _ports(detail: dict) -> list[dict]:
     return sorted(out, key=lambda x: x["idx"] or 0)
 
 
+BATTERY_OUTLET = 0x8  # bit in outlet_caps: outlet is battery-backed (the others are surge-only)
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def ups_from_stat(rows) -> list[dict]:
+    """UPS records (anything with a vbms_table) from /api/s/<site>/stat/device, reduced to what Labsight shows."""
+    out = []
+    for d in rows or []:
+        vb = d.get("vbms_table") if isinstance(d, dict) else None
+        if not isinstance(vb, dict):
+            continue
+        bp = vb.get("battpool") if isinstance(vb.get("battpool"), dict) else {}
+        budget, load = _num(bp.get("device_total_power_budget")), _num(bp.get("device_total_power_output"))
+        runtime = _num(bp.get("timeToRemain"))
+        outlets = [{"index": o.get("index"), "name": o.get("name") or f"Outlet {o.get('index')}",
+                    "on": bool(o.get("relay_state")),
+                    "battery": bool((_num(o.get("outlet_caps")) or 0) & BATTERY_OUTLET)}
+                   for o in d.get("outlet_table") or [] if isinstance(o, dict)]
+        interval = _num((d.get("vbms_override") or {}).get("self_test_interval"))
+        out.append({
+            "name": (d.get("name") or d.get("model") or "UPS").strip(), "model": d.get("model"), "ip": d.get("ip"),
+            "online": d.get("state") == 1, "firmware": d.get("version"),
+            "on_battery": bool(vb.get("is_battery_mode")), "charging": bool(bp.get("ischarging")),
+            "battery_pct": _num(bp.get("batteryLevel")),
+            "runtime_s": runtime if runtime is not None and runtime >= 0 else None,
+            "load_w": load, "budget_w": budget,
+            "load_pct": round(load / budget * 100, 1) if load is not None and budget else None,
+            "output_v": _num(bp.get("device_output_voltage")), "input_v": _num(bp.get("device_bypass_voltage")),
+            "current_a": _num(bp.get("device_output_current")),
+            "power_factor": _num(bp.get("device_total_power_factor")),
+            "batteries_ready": _num(bp.get("readycnt")), "batteries": _num(bp.get("batt_available_cnt")),
+            "anomaly": _num(vb.get("bms_run_anomaly")) or 0,
+            "last_self_test": _num(vb.get("last_self_test_timestamp")),
+            "self_test_interval_s": interval,
+            "shutdown_minutes": _num(d.get("ups_shutdown_remaining_minutes")),
+            "power_cycle_on_restore": bool(d.get("outlet_power_cycle_on_ac_recovery_enabled")),
+            "outlets": sorted(outlets, key=lambda o: o["index"] or 0),
+        })
+    return out
+
+
 def _radios(detail: dict, stats: dict) -> list[dict]:
     radios = ((detail or {}).get("interfaces") or {}).get("radios") or []
     retries = {r.get("frequencyGHz"): r.get("txRetriesPct")
@@ -62,12 +108,14 @@ async def fetch(cfg: dict) -> dict:
         sid = site["id"]
         devices = await get_json(c, f"{BASE}/sites/{sid}/devices", limit=200)
         dev_list = devices.get("data", [])
-        details, stats, clients, networks, wifi = await asyncio.gather(
+        site_ref = site.get("internalReference") or "default"
+        details, stats, clients, networks, wifi, classic = await asyncio.gather(
             asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}") for d in dev_list)),
             asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}/statistics/latest") for d in dev_list)),
             get(f"{BASE}/sites/{sid}/clients", limit=200),
             get(f"{BASE}/sites/{sid}/networks", limit=100),
             get(f"{BASE}/sites/{sid}/wifi/broadcasts", limit=100),
+            get(f"/proxy/network/api/s/{site_ref}/stat/device"),
         )
 
     names = {d["id"]: d.get("name") or d.get("model") for d in dev_list}
@@ -121,4 +169,5 @@ async def fetch(cfg: dict) -> dict:
         "version": info.get("applicationVersion"), "site": site.get("name"), "devices": dev,
         "clients": (clients or {}).get("totalCount", len(client_rows)), "clients_by_type": by_type,
         "client_list": rows, "networks": net_rows, "wifi": wifi_rows,
+        "ups": ups_from_stat((classic or {}).get("data") if isinstance(classic, dict) else None),
     }

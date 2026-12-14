@@ -164,6 +164,16 @@ def unifi() -> dict:
         "wifi": [{"name": "Home", "enabled": True, "security": "WPA3 PERSONAL", "bands": [2.4, 5, 6], "network": "Default"},
                  {"name": "IoT", "enabled": True, "security": "WPA2 WPA3 PERSONAL", "bands": [2.4, 5], "network": "IoT"},
                  {"name": "Guest", "enabled": True, "security": "WPA2 WPA3 PERSONAL", "bands": [2.4, 5], "network": "Guest"}],
+        "ups": [{
+            "name": "Rack UPS", "model": "USWDA26", "ip": "192.168.1.246", "online": True, "firmware": "1.6.9",
+            "on_battery": False, "charging": True, "battery_pct": 100, "runtime_s": 3420 + int(_wave(7, 60, 30)),
+            "load_w": 140 + int(_wave(3, 6, 4)), "budget_w": 1000, "load_pct": 14.2, "output_v": 237.6, "input_v": 237.6,
+            "current_a": 0.9, "power_factor": 0.65, "batteries_ready": 1, "batteries": 1, "anomaly": 0,
+            "last_self_test": time.time() - 3 * 86400, "self_test_interval_s": 2592000, "shutdown_minutes": 10,
+            "power_cycle_on_restore": True,
+            "outlets": [{"index": i, "name": n, "on": True, "battery": i <= 4} for i, n in enumerate(
+                ["Gateway", "Core Switch", "PoE Switch", "NAS", "Outlet 5", "Outlet 6", "Outlet 7", "Outlet 8"], 1)],
+        }],
     }
 
 

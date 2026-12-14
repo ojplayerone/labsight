@@ -668,3 +668,20 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
   .gs-kbd { display: none; }
   .gs-panel { left: 0; right: 0; width: auto; }
 }
+
+/* UPS card */
+.ups-body { display: flex; align-items: center; gap: 20px; }
+.ups-body .ring { flex: none; }
+.ups-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ups-runtime b { font-size: 26px; font-weight: 700; letter-spacing: -.02em; display: block; }
+.ups-runtime span { color: var(--muted); font-size: 12.5px; }
+.ups-outlets .tiny { margin-bottom: 8px; }
+.ups-outlet-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.ups-outlet { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0; border-radius: 8px; border: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.ups-outlet svg { width: 15px; height: 15px; }
+.ups-outlet.on.batt { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.ups-outlet.on.surge { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ups-outlet.dark, .ups-outlet.off { opacity: .45; }
+.ups-outlet-n { font-weight: 600; }
+.ups-card.ups-alarm { border-color: var(--warn); }
+@media (max-width: 720px) { .ups-body { gap: 14px; } .ups-outlet-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

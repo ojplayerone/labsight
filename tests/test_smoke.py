@@ -540,3 +540,49 @@ def test_index_has_global_search_and_notes_search_api(client):
     assert "initGlobalSearch" in js and "unasSection()," in js
     r = client.get("/api/notes?q=example", headers=HDR)
     assert r.status_code == 200 and any(n["path"] == "example.md" for n in r.json()["notes"])
+
+
+UPS_ROW = {
+    "name": "UPS 2U", "model": "USWDA26", "ip": "10.0.0.246", "state": 1, "version": "1.6.9.468",
+    "outlet_table": [{"index": i, "relay_group": 1 if i <= 4 else 2, "relay_state": True, "cycle_enabled": False,
+                      "name": f"Outlet {i}", "outlet_caps": 65549 if i <= 4 else 65541} for i in range(1, 9)],
+    "vbms_table": {"battpool": {"batt_available_cnt": 1, "batteryLevel": 100, "battery_avr_time": -1,
+                                "device_total_power_budget": 1000, "device_total_power_output": 140,
+                                "device_total_power_factor": 0.6547, "device_output_voltage": 237.6,
+                                "device_bypass_voltage": 237.6, "device_output_current": 0.9, "ischarging": True,
+                                "readycnt": 1, "timeToRemain": 3440},
+                   "bms_run_anomaly": 0, "is_battery_mode": False, "last_self_test_timestamp": 1797003519,
+                   "battery_table": []},
+    "outlet_power_cycle_on_ac_recovery_enabled": True, "ups_shutdown_remaining_minutes": 10,
+    "vbms_override": {"self_test_interval": 2592000},
+}
+
+
+def test_ups_parsed_from_classic_stat_device():
+    from app.connectors.unifi import ups_from_stat
+
+    [u] = ups_from_stat([{"name": "switch", "state": 1}, UPS_ROW])
+    assert u["battery_pct"] == 100 and u["runtime_s"] == 3440 and u["load_w"] == 140 and u["load_pct"] == 14.0
+    assert u["online"] and not u["on_battery"] and u["charging"] and u["shutdown_minutes"] == 10
+    assert [o["battery"] for o in u["outlets"]] == [True] * 4 + [False] * 4
+
+
+def test_ups_alerts():
+    from app import main
+    from app.connectors.unifi import ups_from_stat
+
+    def run(row, now=1797003519 + 86400):
+        out = []
+        main._ups_alerts(lambda lvl, src, text, key=None: out.append((lvl, src, text)), ups_from_stat([row])[0], now)
+        return out
+
+    assert run(UPS_ROW) == []
+    on_batt = {**UPS_ROW, "vbms_table": {**UPS_ROW["vbms_table"], "is_battery_mode": True}}
+    [(lvl, src, text)] = run(on_batt)
+    assert (lvl, src) == ("warning", "ups") and "on battery" in text and "57 min" in text
+    pool = {**UPS_ROW["vbms_table"]["battpool"], "timeToRemain": 600, "batteryLevel": 30}
+    low = {**on_batt, "vbms_table": {**on_batt["vbms_table"], "battpool": pool}}
+    assert run(low)[0][0] == "critical"
+    fault = {**UPS_ROW, "vbms_table": {**UPS_ROW["vbms_table"], "bms_run_anomaly": 3}}
+    assert "battery fault" in run(fault)[0][2]
+    assert run(UPS_ROW, now=1797003519 + 40 * 86400)[0][0] == "info"  # self-test overdue

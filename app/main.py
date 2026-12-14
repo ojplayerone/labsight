@@ -30,7 +30,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.13.0"
+VERSION = "1.14.0"
 
 problems = settings.validate()
 if problems:
@@ -321,6 +321,35 @@ def _snapshot_alerts(add: Callable[..., None], now: float) -> None:
                 f"old:{sn.get('vmid')}:{sn['name']}")
 
 
+def _ups_alerts(add: Callable[..., None], u: dict, now: float) -> None:
+    """UniFi UPS: on battery (critical when runtime is near the shutdown point), battery faults, overload, self-test."""
+    name = u.get("name") or "UPS"
+    left = u.get("runtime_s")
+    mins = round(left / 60) if isinstance(left, (int, float)) else None
+    pct = u.get("battery_pct")
+    if u.get("on_battery"):
+        floor = max(15, (u.get("shutdown_minutes") or 10) + 5)
+        low = (mins is not None and mins <= floor) or (isinstance(pct, (int, float)) and pct <= 25)
+        parts = [f"{pct:g}%" if isinstance(pct, (int, float)) else None,
+                 f"about {mins} min left" if mins is not None else None]
+        add("critical" if low else "warning", "ups",
+            f"{name} is on battery (power cut?): {', '.join(p for p in parts if p) or 'runtime unknown'}",
+            f"battery:{name}")
+    if u.get("anomaly"):
+        add("warning", "ups", f"{name} reports a battery fault (code {u['anomaly']}): check it in UniFi",
+            f"anomaly:{name}")
+    ready, total = u.get("batteries_ready"), u.get("batteries")
+    if isinstance(ready, int) and isinstance(total, int) and ready < total:
+        add("warning", "ups", f"{name}: {total - ready} of {total} battery packs not ready", f"ready:{name}")
+    if isinstance(u.get("load_pct"), (int, float)) and u["load_pct"] >= 80:
+        add("warning", "ups", f"{name} load at {u['load_pct']:.0f}% of its {u.get('budget_w')} W budget",
+            f"load:{name}")
+    last, every = u.get("last_self_test"), u.get("self_test_interval_s")
+    if last and every and now - last > every + 3 * 86400:
+        add("info", "ups", f"{name}: last battery self-test was {int((now - last) / 86400)} days ago",
+            f"selftest:{name}")
+
+
 _unsafe_seen: dict[str, dict] = {}  # serial -> unsafe-shutdown counts at the last two disk checks
 
 
@@ -483,6 +512,8 @@ def _alerts() -> list[dict]:
     for d in ((_cache.get("unifi") or {}).get("data") or {}).get("devices", []):
         if d.get("state") not in ("ONLINE", None):
             add("warning", "unifi", f"{d['name']} is {str(d['state']).lower()}", f"state:{d['name']}")
+    for u in ((_cache.get("unifi") or {}).get("data") or {}).get("ups", []):
+        _ups_alerts(add, u, now)
     for s in ((_cache.get("services") or {}).get("data") or {}).get("services", []):
         if s.get("state") == "down":
             add("critical", "services", f"{s['name']} is down")
