@@ -214,7 +214,7 @@ Then delete the local copy. The CA lives in the `caddy_data` volume: back it up,
 | Overview | Health summary, node gauges, services, alerts | all |
 | UniFi Network | Devices, clients | UniFi Network API |
 | UniFi Protect | Cameras, sensors, lights, chimes, batteries | UniFi Protect API |
-| UniFi Drive | NAS status + share and datastore usage | UniFi Network, Proxmox, PBS (Drive has no public API yet) |
+| UniFi Drive | Pool health (RAID, cache, scrub) and every drive bay, plus share and datastore usage | UniFi Drive (same `unas:` data as the Disks page), Proxmox, PBS; falls back to the NAS status from UniFi Network |
 | Proxmox | Cluster, nodes, storage, replication | Proxmox VE |
 | Disks (bottom of the sidebar) | S.M.A.R.T. of every node's physical disks, plus the UNAS pool (RAID, cache, scrub) and every drive bay: health, life used, temperature, power-on time, bad sectors, risk reasons. The entry turns amber/red on a disk problem | Proxmox VE (same read-only token); UniFi Drive (API key on the UNAS, unofficial endpoint) |
 | VMs | VMs and LXC containers with last backup | Proxmox VE + PBS |
@@ -227,6 +227,8 @@ Then delete the local copy. The CA lives in the `caddy_data` volume: back it up,
 | Notes | Your Markdown docs | `notes/` folder |
 
 The name top-left is `site_name` in `config/config.yaml`.
+
+**Search** (top bar, or press `/` or Ctrl/⌘+K): finds anything Labsight is showing (nodes, VMs and containers, UniFi devices, clients and networks, Protect devices, drives and pools, backups and snapshots, pending updates, Home Assistant entities, repos, sites, services, alerts and page names) plus the text of your notes. Arrow keys and Enter pick a result; it opens the right page, filters it where the page has a filter box, and highlights the match. Search runs in your browser on data already loaded; only the notes part asks the server (`/api/notes?q=`).
 
 ## Websites
 

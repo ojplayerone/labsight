@@ -108,6 +108,7 @@ function buildChrome() {
     location.replace("/login");
   });
   window.addEventListener("hashchange", route);
+  initGlobalSearch();
 }
 
 /* ============================================================ profile */
@@ -194,7 +195,7 @@ function setThemeIcon() {
 /* ============================================================ sidebar (customisable) */
 // Which sources a page needs to have something to show, and which it "owns" (turning the page
 // off stops polling these). Mirrors OWNS in main.py.
-const NEEDS = { network: ["unifi"], protect: ["protect"], drive: ["unifi", "pbs", "proxmox"], compute: ["proxmox"],
+const NEEDS = { network: ["unifi"], protect: ["protect"], drive: ["unas", "unifi", "pbs", "proxmox"], compute: ["proxmox"],
   vms: ["proxmox"], containers: ["portainer"], backups: ["pbs"], github: ["github"], websites: ["websites"],
   home: ["homeassistant"], mcp: ["mcp"], services: ["services"] };
 const OWNS = { network: ["unifi"], protect: ["protect"], compute: ["proxmox"],
@@ -1341,10 +1342,13 @@ VIEW_FN.drive = () => {
   const nasChecks = (src("services")?.services || []).filter((s) => s.icon === "hdd" || /UNAS|NAS|Drive/i.test(s.name));
   const shares = (px?.storage || []).filter((s) => ["nfs", "cifs"].includes(s.plugin));
   const uniqueShares = Object.values(Object.fromEntries(shares.map((s) => [s.storage, s])));
+  const hasUnas = !!state.data?.sources?.unas;
   return [
-    h("div", { class: "banner info" }, icon("hdd"),
-      "UniFi Drive has no public API yet, so this page combines the NAS status from UniFi Network with the share usage that Proxmox and PBS report."),
+    h("div", { class: "banner info" }, icon("hdd"), hasUnas
+      ? "Drive and pool health come from the UniFi Drive app (the same data as the Disks page); share usage comes from Proxmox and PBS."
+      : "UniFi Drive has no public API yet, so this page combines the NAS status from UniFi Network with the share usage that Proxmox and PBS report. Add unas: to config.yaml to see pool and drive health here."),
     !uf ? banner("unifi", "UniFi") : null,
+    unasSection(),
     nas.length ? section("NAS", null, h("div", { class: "grid g-cards" }, nas.map((d) => h("div", { class: "card" },
       h("div", { class: "dev" }, h("div", { class: "dev-ico" }, icon("hdd")),
         h("div", {}, h("div", { class: "dev-name", text: d.name }), h("div", { class: "dev-meta", text: d.model })),
@@ -1356,7 +1360,7 @@ VIEW_FN.drive = () => {
           h("div", {}, h("div", { class: "dev-name", text: s.name }), h("div", { class: "dev-meta", text: (s.url || "").replace(/^https?:\/\//, "") })),
           h("span", { class: "grow" }), pill(s.state === "up" ? "online" : s.state)),
         h("div", { class: "kv mt" }, h("span", { text: "Response" }), h("b", { text: s.ms !== null && s.ms !== undefined ? `${s.ms} ms` : "–" })))))) : null,
-    !nas.length && !nasChecks.length ? h("div", { class: "banner info" }, icon("link"),
+    !nas.length && !nasChecks.length && !hasUnas ? h("div", { class: "banner info" }, icon("link"),
       "Add your NAS to services: in config.yaml (icon: hdd) to see its status here.") : null,
     section("Shares used by Proxmox", uniqueShares.length ? `${uniqueShares.length}` : "none",
       uniqueShares.length ? h("div", { class: "grid g-3" }, uniqueShares.map((s) => h("div", { class: "card" },
@@ -1941,6 +1945,187 @@ VIEW_FN.notes = () => {
   }
   return [h("div", { class: "notes" }, list, body)];
 };
+
+/* ============================================================ global search */
+// One search box in the top bar. Searches what Labsight already has in memory (every source's
+// data, the alerts and the page names) plus the text of the notes (server-side, /api/notes?q=).
+// Press "/" or Ctrl/Cmd+K to focus it; arrows + Enter to pick; Esc to close.
+const gs = { q: "", open: false, sel: 0, items: [], notes: [], notesFor: "", timer: null };
+
+const SRC_LABEL = { proxmox: "Proxmox", unifi: "UniFi Network", protect: "UniFi Protect", unas: "UniFi Drive", disks: "Disks",
+  pbs: "Backups", snapshots: "Snapshots", portainer: "Containers", portainer_updates: "Updates", pve_updates: "Updates",
+  homeassistant: "Home Assistant", github: "GitHub", websites: "Websites", services: "Services", mcp: "MCP" };
+
+function searchRecords() {
+  const out = [];
+  const add = (view, ico, label, sub, ...words) => {
+    if (!label) return;
+    out.push({ view, ico, label: String(label), sub, hay: [label, sub, ...words].filter((w) => w !== null && w !== undefined && w !== "")
+      .join(" ").toLowerCase() });
+  };
+  for (const v of VIEWS) add(v.id, v.icon, v.label, "Page", v.group.replace("_", ""));
+  const S = (k) => state.data?.sources?.[k]?.data;
+  const px = S("proxmox");
+  if (px) {
+    (px.nodes || []).forEach((n) => add("compute", "server", n.name, `Proxmox node · ${n.status}`));
+    (px.guests || []).forEach((g) => add("vms", g.type === "lxc" ? "box" : "monitor", `${g.name}`,
+      `${g.type === "lxc" ? "Container (LXC)" : "VM"} ${g.vmid} · ${g.node} · ${g.status}`, g.vmid, g.hastate, "guest"));
+    (px.storage || []).forEach((st) => add("compute", "disk", st.storage, `Proxmox storage · ${st.node} · ${st.plugin || ""}`));
+  }
+  const uf = S("unifi");
+  if (uf) {
+    (uf.devices || []).forEach((d) => add("network", "network", d.name, `UniFi device · ${d.model} · ${d.ip || ""}`, d.firmware, d.mac, d.state));
+    (uf.client_list || []).forEach((c) => add("network", "monitor", c.name, `Client · ${c.ip || ""} · ${c.via || ""}`, c.type, c.access));
+    (uf.networks || []).forEach((n) => add("network", "network", n.name, `Network${n.vlan ? ` · VLAN ${n.vlan}` : ""}`));
+  }
+  (S("protect")?.devices || []).forEach((d) => add("protect", "camera", d.name, `Protect ${d.kind || "device"} · ${d.model || ""} · ${d.state || ""}`));
+  const un = S("unas");
+  if (un) {
+    (un.pools || []).forEach((p) => add("drive", "hdd", `Pool ${p.number ?? ""}`, `UniFi Drive pool · ${p.status || ""}`, (p.raid || []).map((r) => r.level).join(" ")));
+    (un.disks || []).forEach((x) => add("drive", "hdd", `${x.cache ? "Cache" : "Bay"} ${x.slot} · ${x.model || x.type}`, `UniFi Drive · ${x.type} · ${x.state}`));
+  }
+  (S("disks")?.disks || []).forEach((x) => add("disks", "disk", `${x.node} ${x.dev}`, `Disk · ${x.model || x.type} · ${x.used_for || ""}`, x.serial, x.health));
+  const pb = S("pbs");
+  if (pb) {
+    (pb.datastores || []).forEach((d) => add("backups", "archive", d.store, "PBS datastore"));
+    (pb.backups || []).forEach((b) => add("backups", "archive", `${b.type}/${b.id}${b.comment ? ` ${b.comment}` : ""}`, `Backup group · ${b.store} · ${b.count} snapshots`));
+  }
+  (S("snapshots")?.snapshots || []).forEach((x) => add("backups", "archive", `${x.guest}: ${x.name}`, `Snapshot · ${x.node}`, x.vmid, x.description));
+  (S("portainer")?.instances || []).forEach((i) => (i.hosts || []).forEach((hst) => (hst.containers || []).forEach((c) =>
+    add("containers", "box", c.name, `Container · ${hst.endpoint || i.name} · ${c.state}`, c.image, c.stack, (c.ports || []).join(" ")))));
+  (S("portainer_updates")?.instances || []).forEach((i) => (i.images || []).filter((im) => im.outdated).forEach((im) =>
+    add("updates", "download", im.container, `Image update · ${im.image}`, im.stack)));
+  (S("pve_updates")?.nodes || []).forEach((n) => (n.packages || []).forEach((pk) =>
+    add("updates", "download", pk.name, `Package update · ${n.node} · ${pk.current} → ${pk.latest}`)));
+  const ha = S("homeassistant");
+  if (ha) {
+    (ha.entities || []).forEach((e) => add("home", "home", e.name || e.entity_id, `${e.entity_id} · ${e.state}`));
+    (ha.updates || []).forEach((u) => add("home", "download", u.title, `HA update · ${u.installed} → ${u.latest}`));
+  }
+  (S("github")?.repos || []).forEach((r) => add("github", "branch", r.name, `Repo · ${r.release?.tag || "no release"} · CI ${r.ci?.conclusion || r.ci?.status || "–"}`, r.description, r.language));
+  (S("websites")?.sites || []).forEach((w) => add("websites", "globe", w.name, `Website · ${w.url}`));
+  (S("services")?.services || []).forEach((v) => add("services", v.icon && hasIcon(v.icon) ? v.icon : "globe", v.name, `Service · ${v.group || ""} · ${v.state}`, v.url, v.description));
+  const mc = S("mcp");
+  if (mc) add("mcp", "terminal", `labsight-mcp ${mc.version || ""}`, "MCP server");
+  (state.data?.alerts || []).forEach((a) => add(SOURCE_VIEW[a.source] || "alerts", "alert", a.text, `Alert · ${a.level} · ${SRC_LABEL[a.source] || a.source}`));
+  return out;
+}
+
+function runSearch(q) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const score = (r) => {
+    const l = r.label.toLowerCase(), ql = q.toLowerCase();
+    return (l === ql ? 0 : l.startsWith(ql) ? 0.5 : l.includes(ql) ? 1 : l.startsWith(terms[0]) ? 2 : l.includes(terms[0]) ? 3 : 4)
+      + (r.sub === "Page" ? -0.5 : 0);
+  };
+  return searchRecords().filter((r) => terms.every((t) => r.hay.includes(t))).sort((a, b) => score(a) - score(b)).slice(0, 40);
+}
+
+function closeSearch() {
+  gs.open = false;
+  $("gsearch-panel")?.remove();
+}
+
+function renderSearch() {
+  $("gsearch-panel")?.remove();
+  if (!gs.open || gs.q.trim().length < 2) return;
+  const notes = gs.notesFor === gs.q ? gs.notes.slice(0, 6).map((n) => ({ note: n.path, ico: "book", label: n.title,
+    sub: n.hits?.[0] ? n.hits[0] : `Note${n.folder ? ` · ${n.folder}` : ""}` })) : [];
+  gs.items = [...gs.items.filter((i) => !i.note), ...notes];
+  gs.sel = Math.min(gs.sel, Math.max(0, gs.items.length - 1));
+  const rows = gs.items.map((it, i) => h("button", { type: "button", class: `gs-item${i === gs.sel ? " on" : ""}`, role: "option",
+    "aria-selected": i === gs.sel ? "true" : "false",
+    onmousedown: (e) => { e.preventDefault(); pickSearch(it); } },
+    h("span", { class: "gs-ico" }, icon(hasIcon(it.ico) ? it.ico : "search")),
+    h("span", { class: "gs-txt" }, h("b", { text: it.label }), h("small", { text: it.sub || "" })),
+    h("span", { class: "gs-where", text: it.note ? "Notes" : (VIEW_BY_ID[it.view]?.label || "") })));
+  const pending = gs.notesFor !== gs.q;
+  const panel = h("div", { class: "gs-panel", id: "gsearch-panel", role: "listbox" },
+    rows.length ? rows : h("div", { class: "gs-empty", text: pending ? "Searching…" : `Nothing matches “${gs.q}”.` }),
+    pending && rows.length ? h("div", { class: "gs-foot", text: "Searching notes…" }) : null);
+  $("gsearch").append(panel);
+  panel.querySelector(".gs-item.on")?.scrollIntoView({ block: "nearest" });
+}
+
+function onSearchInput(value) {
+  gs.q = value;
+  gs.open = true;
+  gs.sel = 0;
+  gs.items = value.trim().length >= 2 ? runSearch(value.trim()) : [];
+  clearTimeout(gs.timer);
+  if (value.trim().length >= 2) {
+    gs.timer = setTimeout(async () => {
+      const q = gs.q;
+      try {
+        const r = await fetch(`/api/notes?q=${encodeURIComponent(q.trim())}`, { credentials: "same-origin" });
+        gs.notes = r.ok ? (await r.json()).notes || [] : [];
+      } catch (e) { gs.notes = []; }
+      gs.notesFor = q;
+      if (gs.q === q) renderSearch();
+    }, 220);
+  }
+  renderSearch();
+}
+
+async function pickSearch(it) {
+  closeSearch();
+  $("gsearch-input").blur();
+  if (it.note) {
+    location.hash = "#notes";
+    state.q.notes = "";
+    await openNote(it.note);
+    return;
+  }
+  // Pages with their own filter box: narrow them to the result so it's the first thing you see.
+  if (it.view === "vms") state.q.guests = it.label;
+  if (it.view === "containers") state.q.containers = it.label;
+  if (location.hash.slice(1) === it.view) render(); else location.hash = `#${it.view}`;
+  if (it.sub !== "Page") setTimeout(() => flashText(it.label), 60);
+}
+
+// Scroll to and briefly highlight the first card or row on the page that contains the text.
+function flashText(text) {
+  const needle = text.toLowerCase().slice(0, 60);
+  const walker = document.createTreeWalker($("content"), NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.nodeValue.toLowerCase().includes(needle)) continue;
+    const box = n.parentElement.closest("tr, .card, .alert, .dev, .unas-pool-row") || n.parentElement;
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    box.classList.add("gs-flash");
+    setTimeout(() => box.classList.remove("gs-flash"), 2200);
+    return;
+  }
+}
+
+function initGlobalSearch() {
+  const input = h("input", { id: "gsearch-input", type: "search", placeholder: "Search Labsight…", autocomplete: "off",
+    "aria-label": "Search everything in Labsight", spellcheck: "false" });
+  input.addEventListener("input", () => onSearchInput(input.value));
+  input.addEventListener("focus", () => { if (input.value.trim().length >= 2) onSearchInput(input.value); });
+  input.addEventListener("blur", () => setTimeout(closeSearch, 120));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { input.value = ""; gs.q = ""; closeSearch(); input.blur(); return; }
+    if (!gs.items.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      gs.sel = (gs.sel + (e.key === "ArrowDown" ? 1 : -1) + gs.items.length) % gs.items.length;
+      renderSearch();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pickSearch(gs.items[gs.sel]);
+    }
+  });
+  $("gsearch").append(h("label", { class: "search gs-box" }, icon("search"), input, h("kbd", { class: "gs-kbd", text: "/" })));
+  document.addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable;
+    if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+  });
+}
 
 /* ============================================================ render & routing */
 function render() {

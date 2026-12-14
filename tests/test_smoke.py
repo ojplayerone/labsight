@@ -530,3 +530,13 @@ def test_guest_io_rates():
     got = proxmox._rates("qemu/1", {**r, "diskread": 3000, "netin": 15000}, 110.0)
     assert got["diskread_bps"] == 200 and got["netin_bps"] == 1000 and got["netout_bps"] == 0
     assert proxmox._rates("qemu/1", {**r, "netin": 10}, 120.0)["netin_bps"] is None   # counter reset (reboot)
+
+
+def test_index_has_global_search_and_notes_search_api(client):
+    login(client)
+    page = client.get("/")
+    assert page.status_code == 200 and 'id="gsearch"' in page.text
+    js = client.get("/static/js/app.js").text
+    assert "initGlobalSearch" in js and "unasSection()," in js
+    r = client.get("/api/notes?q=example", headers=HDR)
+    assert r.status_code == 200 and any(n["path"] == "example.md" for n in r.json()["notes"])

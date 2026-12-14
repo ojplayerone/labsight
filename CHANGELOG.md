@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-14
+
+### Added
+- **Search** in the top bar (press `/` or Ctrl/⌘+K): finds nodes, VMs and containers, UniFi devices, clients and networks, Protect devices, UNAS drives and pools, Proxmox disks, backups and snapshots, pending updates, Home Assistant entities, repos, sites, services, alerts and pages, plus the text of your notes. Arrow keys and Enter pick a result; Labsight opens the page, filters it where it has a filter box, and highlights the match. Runs in the browser on already-loaded data; notes use the existing `/api/notes?q=`.
+
+### Changed
+- **UniFi Drive page** now shows the UNAS pool (RAID, SSD cache, scrub) and every drive bay and cache slot, the same as the Disks page, above the share and datastore usage.
+
 ## [1.12.1] - 2026-12-13
 
 ### Changed
@@ -212,7 +220,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/ojplayerone/labsight/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ojplayerone/labsight/compare/v1.12.0...v1.12.1
 [1.4.0]: https://github.com/ojplayerone/labsight/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/ojplayerone/labsight/compare/v1.3.0...v1.3.1
