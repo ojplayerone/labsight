@@ -5,9 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-14
+### Fixed
+- UniFi: 1.14.1 used the device *list* record as a stand-in for the missing details, but there `interfaces` is a list of names (`["ports", "radios"]`), not objects, which raised `AttributeError`. Ports/radios are now read only from real detail/statistics records, and non-dict `interfaces` are ignored everywhere. Devices without an id show name, IP, state and firmware.
+
 ## [1.14.1] - 2026-12-14
 ### Fixed
-- UniFi: one device record without an `id` no longer takes down the whole UniFi source (`unexpected KeyError`). Seen after changing devices' IP/DNS settings: UniFi Network listed 4 of 8 devices without an id. Those devices are now shown from the list data (name, IP, state, firmware, ports); only their live statistics are missing until UniFi returns the id again. A warning names the affected devices in the log.
+- UniFi: one device record without an `id` no longer takes down the whole UniFi source (`unexpected KeyError`). Seen after changing devices' IP/DNS settings: UniFi Network listed 4 of 8 devices without an id. Those devices are now shown from the list data (name, IP, state, firmware); only their live statistics are missing until UniFi returns the id again. A warning names the affected devices in the log.
 
 ## [1.14.0] - 2026-12-14
 

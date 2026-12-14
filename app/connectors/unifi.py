@@ -21,8 +21,16 @@ async def _opt(c, path: str, **params):
         return None
 
 
+def _iface(obj, kind: str) -> list:
+    """interfaces.<kind> from a device detail/statistics record. In the device *list* UniFi sends
+    `interfaces` as a list of names (e.g. ["ports", "radios"]), so anything that isn't a dict is ignored."""
+    ifs = (obj or {}).get("interfaces") if isinstance(obj, dict) else None
+    out = ifs.get(kind) if isinstance(ifs, dict) else None
+    return out if isinstance(out, list) else []
+
+
 def _ports(detail: dict) -> list[dict]:
-    ports = ((detail or {}).get("interfaces") or {}).get("ports") or []
+    ports = _iface(detail, "ports")
     out = []
     for p in ports:
         if not isinstance(p, dict):
@@ -81,9 +89,8 @@ def ups_from_stat(rows) -> list[dict]:
 
 
 def _radios(detail: dict, stats: dict) -> list[dict]:
-    radios = ((detail or {}).get("interfaces") or {}).get("radios") or []
-    retries = {r.get("frequencyGHz"): r.get("txRetriesPct")
-               for r in ((stats or {}).get("interfaces") or {}).get("radios") or [] if isinstance(r, dict)}
+    radios = _iface(detail, "radios")
+    retries = {r.get("frequencyGHz"): r.get("txRetriesPct") for r in _iface(stats, "radios") if isinstance(r, dict)}
     return [{"ghz": r.get("frequencyGHz"), "channel": r.get("channel"), "width": r.get("channelWidthMHz"),
              "standard": r.get("wlanStandard"), "retries": retries.get(r.get("frequencyGHz"))}
             for r in radios if isinstance(r, dict)]
@@ -113,7 +120,7 @@ async def fetch(cfg: dict) -> dict:
         missing = [d.get("name") or d.get("model") or "?" for d in dev_list if not d.get("id")]
         if missing:
             # Seen on UniFi Network after changing a device's IP settings: the device list returns
-            # some records without an id. Show them from the list fields; skip the per-device calls.
+            # some records without an id. Show them from the list fields (no ports/radios/stats).
             log.warning("unifi: %d device record(s) without an id: %s", len(missing), ", ".join(missing))
         site_ref = site.get("internalReference") or "default"
 
@@ -139,7 +146,7 @@ async def fetch(cfg: dict) -> dict:
 
     dev = []
     for d, det, st in zip(dev_list, details, stats, strict=True):
-        det, st = det or ({} if d.get("id") else d), st or {}
+        det, st = (det if isinstance(det, dict) else {}), (st if isinstance(st, dict) else {})
         uplink = st.get("uplink") or {}
         dev.append({
             "id": d.get("id") or f"mac:{d.get('macAddress') or d.get('name')}",

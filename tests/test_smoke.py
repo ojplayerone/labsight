@@ -605,11 +605,14 @@ def test_unifi_device_without_id_does_not_break_the_source(monkeypatch):
             return {"data": [{"id": "s1", "name": "Default", "internalReference": "default"}]}
         if path.endswith("/devices"):
             return {"data": [
-                {"id": "d1", "name": "Flex", "model": "USW", "state": "ONLINE", "ipAddress": "10.0.0.8"},
+                {"id": "d1", "name": "Flex", "model": "USW", "state": "ONLINE", "ipAddress": "10.0.0.8",
+                 "interfaces": ["ports"]},
                 {"name": "Pro XG", "model": "USW Pro XG", "state": "ONLINE", "ipAddress": "10.0.0.7",
                  "macAddress": "aa:bb", "firmwareVersion": "1.0",
-                 "interfaces": {"ports": [{"idx": 1, "state": "UP", "speedMbps": 1000}]}},
+                 "interfaces": ["ports"]},  # the list endpoint sends names here, not objects
             ]}
+        if path.endswith("/devices/d1"):
+            return {"interfaces": {"ports": [{"idx": 1, "state": "UP", "speedMbps": 2500}]}}
         if path.endswith("/clients"):
             return {"data": [], "totalCount": 0}
         return {"data": []}
@@ -624,5 +627,6 @@ def test_unifi_device_without_id_does_not_break_the_source(monkeypatch):
     by_name = {d["name"]: d for d in out["devices"]}
     assert set(by_name) == {"Flex", "Pro XG"}
     assert by_name["Pro XG"]["id"] == "mac:aa:bb" and by_name["Pro XG"]["ip"] == "10.0.0.7"
-    assert by_name["Pro XG"]["ports"][0]["speed"] == 1000  # taken from the list record
+    assert by_name["Pro XG"]["ports"] == [] and by_name["Pro XG"]["state"] == "ONLINE"
+    assert by_name["Flex"]["ports"][0]["speed"] == 2500
     assert not any("/devices/None" in p for p in calls)
