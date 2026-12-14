@@ -6,9 +6,11 @@ accepts the same read-only API key; if it doesn't, the UPS list is just empty.""
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from .base import ConnectorError, client, get_json, require
 
+log = logging.getLogger(__name__)
 BASE = "/proxy/network/integration/v1"
 
 
@@ -107,18 +109,29 @@ async def fetch(cfg: dict) -> dict:
             return {"version": info.get("applicationVersion"), "site": None, "devices": [], "clients": 0}
         sid = site["id"]
         devices = await get_json(c, f"{BASE}/sites/{sid}/devices", limit=200)
-        dev_list = devices.get("data", [])
+        dev_list = [d for d in devices.get("data", []) or [] if isinstance(d, dict)]
+        missing = [d.get("name") or d.get("model") or "?" for d in dev_list if not d.get("id")]
+        if missing:
+            # Seen on UniFi Network after changing a device's IP settings: the device list returns
+            # some records without an id. Show them from the list fields; skip the per-device calls.
+            log.warning("unifi: %d device record(s) without an id: %s", len(missing), ", ".join(missing))
         site_ref = site.get("internalReference") or "default"
+
+        async def _nothing():
+            return None
+
         details, stats, clients, networks, wifi, classic = await asyncio.gather(
-            asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}") for d in dev_list)),
-            asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}/statistics/latest") for d in dev_list)),
+            asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}") if d.get("id") else _nothing()
+                             for d in dev_list)),
+            asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}/statistics/latest") if d.get("id")
+                             else _nothing() for d in dev_list)),
             get(f"{BASE}/sites/{sid}/clients", limit=200),
             get(f"{BASE}/sites/{sid}/networks", limit=100),
             get(f"{BASE}/sites/{sid}/wifi/broadcasts", limit=100),
             get(f"/proxy/network/api/s/{site_ref}/stat/device"),
         )
 
-    names = {d["id"]: d.get("name") or d.get("model") for d in dev_list}
+    names = {d["id"]: d.get("name") or d.get("model") for d in dev_list if d.get("id")}
     client_rows = (clients or {}).get("data", [])
     per_device: dict[str, int] = {}
     for cl in client_rows:
@@ -126,17 +139,18 @@ async def fetch(cfg: dict) -> dict:
 
     dev = []
     for d, det, st in zip(dev_list, details, stats, strict=True):
-        det, st = det or {}, st or {}
+        det, st = det or ({} if d.get("id") else d), st or {}
         uplink = st.get("uplink") or {}
         dev.append({
-            "id": d["id"], "name": (d.get("name") or "").strip(), "model": d.get("model"),
+            "id": d.get("id") or f"mac:{d.get('macAddress') or d.get('name')}",
+            "name": (d.get("name") or "").strip(), "model": d.get("model"),
             "ip": d.get("ipAddress"), "mac": d.get("macAddress"), "state": d.get("state"),
             "features": d.get("features") or [],
             "firmware": d.get("firmwareVersion"), "update": bool(d.get("firmwareUpdatable")),
             "uptime": st.get("uptimeSec"), "cpu": st.get("cpuUtilizationPct"), "mem": st.get("memoryUtilizationPct"),
             "load": st.get("loadAverage5Min"), "tx": uplink.get("txRateBps"), "rx": uplink.get("rxRateBps"),
             "uplink_to": names.get((det.get("uplink") or {}).get("deviceId")),
-            "ports": _ports(det), "radios": _radios(det, st), "clients": per_device.get(d["id"], 0),
+            "ports": _ports(det), "radios": _radios(det, st), "clients": per_device.get(d.get("id"), 0),
         })
     dev.sort(key=lambda x: (x["state"] != "ONLINE", x["name"] or ""))
 

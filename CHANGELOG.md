@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-14
+### Fixed
+- UniFi: one device record without an `id` no longer takes down the whole UniFi source (`unexpected KeyError`). Seen after changing devices' IP/DNS settings: UniFi Network listed 4 of 8 devices without an id. Those devices are now shown from the list data (name, IP, state, firmware, ports); only their live statistics are missing until UniFi returns the id again. A warning names the affected devices in the log.
+
 ## [1.14.0] - 2026-12-14
 
 ### Added

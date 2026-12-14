@@ -586,3 +586,43 @@ def test_ups_alerts():
     fault = {**UPS_ROW, "vbms_table": {**UPS_ROW["vbms_table"], "bms_run_anomaly": 3}}
     assert "battery fault" in run(fault)[0][2]
     assert run(UPS_ROW, now=1797003519 + 40 * 86400)[0][0] == "info"  # self-test overdue
+
+
+def test_unifi_device_without_id_does_not_break_the_source(monkeypatch):
+    """Seen 2026-12-14: after IP/DNS changes UniFi listed 4 of 8 devices without an id (KeyError: 'id')."""
+    import asyncio
+    import contextlib
+
+    from app.connectors import unifi
+
+    calls = []
+
+    async def fake_get_json(_c, path, **_params):
+        calls.append(path)
+        if path.endswith("/info"):
+            return {"applicationVersion": "x"}
+        if path.endswith("/sites"):
+            return {"data": [{"id": "s1", "name": "Default", "internalReference": "default"}]}
+        if path.endswith("/devices"):
+            return {"data": [
+                {"id": "d1", "name": "Flex", "model": "USW", "state": "ONLINE", "ipAddress": "10.0.0.8"},
+                {"name": "Pro XG", "model": "USW Pro XG", "state": "ONLINE", "ipAddress": "10.0.0.7",
+                 "macAddress": "aa:bb", "firmwareVersion": "1.0",
+                 "interfaces": {"ports": [{"idx": 1, "state": "UP", "speedMbps": 1000}]}},
+            ]}
+        if path.endswith("/clients"):
+            return {"data": [], "totalCount": 0}
+        return {"data": []}
+
+    @contextlib.asynccontextmanager
+    async def fake_client(*_a, **_k):
+        yield None
+
+    monkeypatch.setattr(unifi, "get_json", fake_get_json)
+    monkeypatch.setattr(unifi, "client", fake_client)
+    out = asyncio.run(unifi.fetch({"url": "https://x", "api_key": "k"}))
+    by_name = {d["name"]: d for d in out["devices"]}
+    assert set(by_name) == {"Flex", "Pro XG"}
+    assert by_name["Pro XG"]["id"] == "mac:aa:bb" and by_name["Pro XG"]["ip"] == "10.0.0.7"
+    assert by_name["Pro XG"]["ports"][0]["speed"] == 1000  # taken from the list record
+    assert not any("/devices/None" in p for p in calls)
