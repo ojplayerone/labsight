@@ -64,6 +64,13 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* Display size (Profile → Display size, saved per device by theme.js): everything is drawn at
+   --ui-scale. Compact (90%) is the default; phones always get 100%. Heights based on 100vh are
+   divided by the scale so the page still fills the window. */
+:root { --ui-scale: .9; }
+html[data-density="comfortable"] { --ui-scale: 1; }
+html[data-density="dense"] { --ui-scale: .8; }
+body { zoom: var(--ui-scale); }
 body {
   font-family: var(--font); font-size: 14px; line-height: 1.45; color: var(--text);
   background: var(--bg-grad), var(--bg); background-attachment: fixed;
@@ -78,9 +85,9 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .hidden { display: none !important; }
 
 /* ------------------------------------------------------------------ shell */
-.shell { display: grid; grid-template-columns: var(--sidebar) 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: var(--sidebar) 1fr; min-height: calc(100vh / var(--ui-scale)); }
 .sidebar {
-  position: sticky; top: 0; height: 100vh; padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
+  position: sticky; top: 0; height: calc(100vh / var(--ui-scale)); padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
   background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(14px);
   border-right: 1px solid var(--border);
 }
@@ -144,7 +151,7 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .user-chip button { border: 0; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; padding: 4px; border-radius: 7px; }
 .user-chip button:hover { color: var(--crit); background: var(--crit-soft); }
 
-.content { padding: 24px 28px 48px; max-width: 1560px; width: 100%; }
+.content { padding: 24px 28px 48px; width: 100%; min-width: 0; } /* no max width: cards fill any screen */
 .demo-banner { margin: 0 0 18px; padding: 9px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
 
 /* ------------------------------------------------------------------ building blocks */
@@ -321,7 +328,7 @@ td.num { font-variant-numeric: tabular-nums; }
 
 /* notes */
 .notes { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
-.note-list { display: flex; flex-direction: column; gap: 3px; max-height: calc(100vh - 210px); overflow: auto; }
+.note-list { display: flex; flex-direction: column; gap: 3px; max-height: calc(100vh / var(--ui-scale) - 210px); overflow: auto; }
 .note-item { display: block; padding: 10px 11px; border-radius: 10px; color: var(--text-2); cursor: pointer; border: 0; background: none; text-align: left; width: 100%; }
 .note-item:hover { background: var(--surface-2); }
 .note-item.active { background: var(--accent-soft); color: var(--accent); }
@@ -346,7 +353,7 @@ td.num { font-variant-numeric: tabular-nums; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 /* ------------------------------------------------------------------ login */
-.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-wrap { min-height: calc(100vh / var(--ui-scale)); display: grid; place-items: center; padding: 24px; }
 .login-card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow-lg); padding: 34px 32px 28px; animation: rise .4s var(--ease) both; }
 .login-card .brand { padding: 0 0 22px; }
 .login-card h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.02em; }
@@ -375,6 +382,7 @@ td.num { font-variant-numeric: tabular-nums; }
   .brand { justify-content: center; padding-left: 0; padding-right: 0; }
 }
 @media (max-width: 720px) {
+  html, html[data-density] { --ui-scale: 1; }
   .shell { grid-template-columns: 1fr; }
   .sidebar { position: sticky; z-index: 10; height: auto; flex-direction: row; padding: 8px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
   .brand { padding: 0 6px; }
@@ -516,9 +524,9 @@ details.pkgs td, details.pkgs th { padding: 6px 10px; }
 .note-fields { display: grid; grid-template-columns: 1fr 220px; gap: 10px; }
 .note-input { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; outline: 0; }
 .note-input:focus, .note-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.note-text { min-height: calc(100vh - 330px); resize: vertical; padding: 14px; border-radius: 12px; border: 1px solid var(--border-strong);
+.note-text { min-height: calc(100vh / var(--ui-scale) - 330px); resize: vertical; padding: 14px; border-radius: 12px; border: 1px solid var(--border-strong);
   background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: 13px; line-height: 1.6; outline: 0; tab-size: 2; }
-.note-preview { min-height: calc(100vh - 330px); padding: 4px 2px; }
+.note-preview { min-height: calc(100vh / var(--ui-scale) - 330px); padding: 4px 2px; }
 .note-actions { gap: 8px; }
 @media (max-width: 720px) { .note-fields { grid-template-columns: 1fr; } }
 
@@ -541,6 +549,11 @@ details.pkgs td, details.pkgs th { padding: 6px 10px; }
 .logo-opt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 .logo-opt .brand-mark { width: 32px; height: 32px; border-radius: 10px; box-shadow: none; }
 .logo-opt .brand-mark svg.i { width: 17px; height: 17px; }
+.density-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.density-opt { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--border); background: none; cursor: pointer; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; }
+.density-opt small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.density-opt:hover { border-color: var(--border-strong); }
+.density-opt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
 .profile-pop .row-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .profile-pop .msg { font-size: 12px; color: var(--muted); margin-right: auto; align-self: center; }
 .profile-pop input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }

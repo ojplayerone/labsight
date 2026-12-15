@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-15
+### Added
+- **Display size** in the profile panel: Comfortable (100%), **Compact (90%, new default)** and Dense (80%). Saved per device in the browser (a phone and a 4K screen want different things), applied before the first paint, previewed live and undone if you close the panel without saving. Phones (under 720px) always use 100%.
+
+### Changed
+- **Full width on any screen:** the content area no longer stops at 1560px, so cards, tiles and service rows fill wide and ultrawide monitors (e.g. all 11 Overview tiles in one row at 2560px).
+- Full-height layouts (sidebar, page, notes editor, login) are corrected for the display size, so there is no empty band at the bottom.
+
 ## [1.14.2] - 2026-12-14
 ### Fixed
 - UniFi: 1.14.1 used the device *list* record as a stand-in for the missing details, but there `interfaces` is a list of names (`["ports", "radios"]`), not objects, which raised `AttributeError`. Ports/radios are now read only from real detail/statistics records, and non-dict `interfaces` are ignored everywhere. Devices without an id show name, IP, state and firmware.

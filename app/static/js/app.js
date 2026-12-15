@@ -115,13 +115,27 @@ function buildChrome() {
 const LOGO_NAMES = { auto: "Auto", "unifi-proxmox": "UniFi × Proxmox", classic: "Classic", emerald: "Emerald", aurora: "Aurora",
   sunset: "Sunset", berry: "Berry", midnight: "Midnight" };
 
+// Display size is per device (a phone and a 4K screen want different things), so it lives in
+// localStorage only. theme.js applies it before first paint. Compact (90%) is the default.
+const DENSITIES = [["comfortable", "Comfortable", "100%"], ["compact", "Compact", "90%"], ["dense", "Dense", "80%"]];
+function currentDensity() {
+  const d = document.documentElement.getAttribute("data-density");
+  return DENSITIES.some(([id]) => id === d) ? d : "compact";
+}
+function applyDensity(id) {
+  document.documentElement.setAttribute("data-density", id);
+  try { localStorage.setItem("hd-density", id); } catch (e) { /* ignore */ }
+}
+
 function applyLogo(logo) {
   if (!logo) return;
   document.documentElement.setAttribute("data-logo", logo);
   try { localStorage.setItem("hd-logo", logo); } catch (e) { /* ignore */ }
 }
 
+let profileRevert = null; // undoes the live preview if the panel closes without Save
 function closeProfile() {
+  if (profileRevert) { profileRevert(); profileRevert = null; }
   document.querySelector(".profile-pop")?.remove();
   document.removeEventListener("keydown", profileKeys);
   document.removeEventListener("pointerdown", profileOutside, true);
@@ -152,10 +166,28 @@ async function toggleProfile() {
     });
     return b;
   });
+  const startDensity = currentDensity();
+  let density = startDensity;
+  const dens = DENSITIES.map(([id, label, pct]) => {
+    const b = h("button", { type: "button", class: `density-opt ${id === density ? "on" : ""}`, title: `${label}: everything at ${pct}` },
+      h("span", { text: label }), h("small", { text: pct }));
+    b.addEventListener("click", () => {
+      density = id;
+      document.documentElement.setAttribute("data-density", id); // live preview
+      dens.forEach((o) => o.classList.toggle("on", o === b));
+    });
+    return b;
+  });
   const cancel = h("button", { type: "button", class: "btn small ghost", text: "Cancel" });
-  cancel.addEventListener("click", () => { document.documentElement.setAttribute("data-logo", startLogo); closeProfile(); });
+  profileRevert = () => {
+    document.documentElement.setAttribute("data-logo", startLogo);
+    document.documentElement.setAttribute("data-density", startDensity);
+  };
+  cancel.addEventListener("click", closeProfile);
   const save = h("button", { type: "button", class: "btn small", text: "Save" });
   save.addEventListener("click", async () => {
+    applyDensity(density); // per device, saved even if the server is unreachable
+    profileRevert = () => document.documentElement.setAttribute("data-logo", startLogo);
     save.disabled = true;
     msg.textContent = "";
     try {
@@ -163,6 +195,7 @@ async function toggleProfile() {
         body: JSON.stringify({ name: nameIn.value.trim(), logo }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { msg.textContent = body.detail || "Could not save."; return; }
+      profileRevert = null;
       applyLogo(body.logo);
       if (state.data) { state.data.user = body.name; state.data.logo = body.logo; }
       $("avatar").textContent = (body.name || "·").slice(0, 1).toUpperCase();
@@ -176,9 +209,10 @@ async function toggleProfile() {
   });
   const pop = h("div", { class: "profile-pop", role: "dialog", "aria-label": "Profile" },
     h("h3", { text: "Profile" }),
-    h("p", { class: "hint", text: "Shown in the greeting and the avatar. Saved on the server, so every device sees the same." }),
+    h("p", { class: "hint", text: "Name and logo are saved on the server, so every device sees the same. Display size is saved on this device." }),
     h("label", { for: "profile-name", text: "Name" }), nameIn,
     h("label", { text: "Logo colours" }), h("div", { class: "logo-grid" }, ...opts),
+    h("label", { text: "Display size" }), h("div", { class: "density-grid" }, ...dens),
     h("div", { class: "row-actions" }, msg, cancel, save));
   document.body.append(pop);
   nameIn.focus();
