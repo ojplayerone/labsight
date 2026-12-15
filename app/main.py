@@ -25,12 +25,13 @@ from . import alerting, auth, demo, summary
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
+from .second_factor import SecondFactor, qr_svg
 
 log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.15.0"
+VERSION = "1.16.0"
 
 problems = settings.validate()
 if problems:
@@ -105,13 +106,21 @@ async def login(body: LoginBody, request: Request) -> Response:
     wait = auth.is_locked(ip)
     if wait:
         return JSONResponse({"detail": f"Too many attempts. Try again in {wait // 60 + 1} min."}, status_code=429)
-    ok = await asyncio.to_thread(auth.check_credentials, body.username[:128], body.password[:1024], body.otp[:16], ip)
+    ok, used_recovery = await asyncio.to_thread(
+        auth.check_credentials, body.username[:128], body.password[:1024], body.otp[:32], ip)
     if not ok:
         log.warning("failed login from %s", ip)
         await asyncio.sleep(0.6)
         return JSONResponse({"detail": "Invalid credentials."}, status_code=401)
     token = auth.create_session(settings.username)
     log.info("login from %s", ip)
+    if used_recovery:
+        left = len(auth.factor.recovery)
+        log.warning("login from %s used a recovery code (%d left)", ip, left)
+        asyncio.create_task(_security_notice(
+            "Recovery code used to sign in",
+            f"Someone signed in to Labsight with a recovery code from {ip}. {left} recovery codes left. "
+            "If this wasn't you, change the password and make new codes now."))
     resp = JSONResponse({"ok": True})
     resp.set_cookie(auth.COOKIE_NAME, token, max_age=int(settings.session_hours * 3600), httponly=True,
                     secure=settings.cookie_secure, samesite="strict", path="/")
@@ -142,7 +151,7 @@ async def session_activity(request: Request) -> dict:
 
 @app.get("/api/login-info")
 async def login_info() -> dict:
-    return {"otp": bool(settings.totp_secret), "site": lab.get("site_name") or "Home Lab", "demo": settings.demo,
+    return {"otp": auth.factor.enabled, "site": lab.get("site_name") or "Home Lab", "demo": settings.demo,
             "logo": _profile.get("logo") or DEFAULT_LOGO, "version": VERSION}
 
 
@@ -661,6 +670,7 @@ async def data(force: bool = False) -> dict:
 
 # ---------------------------------------------------------------- card layout (saved on the server)
 DATA_DIR = Path(os.environ.get("DASH_DATA_DIR", "/data"))
+auth.init(DATA_DIR)
 LAYOUT_FILE = DATA_DIR / "layout.json"
 _LAYOUT_ID = re.compile(r"^[A-Za-z0-9:_\- .]{1,80}$")
 
@@ -932,6 +942,109 @@ async def ha_push(request: Request) -> Response:
     homeassistant.accept_push(payload)
     _cache.get("homeassistant", {}).pop("checked", None)  # show it on the next refresh
     return JSONResponse({"ok": True, "entities": len(payload["entities"])})
+
+
+# ---------------------------------------------------------------- two-factor sign-in (profile panel)
+_pending_totp: dict[str, tuple[str, float]] = {}   # session token -> (new secret, expires)
+PENDING_SECONDS = 600
+
+
+class PasswordBody(BaseModel):
+    password: str = ""
+    code: str = ""
+
+
+class CodeBody(BaseModel):
+    code: str = ""
+
+
+async def _security_notice(title: str, message: str) -> None:
+    """Security events go to the notification channel even when alerts are filtered."""
+    if not notifier or not notifier.channel:
+        return
+    try:
+        await notifier.channel.send([{"title": f"{SITE}: {title}", "message": message, "priority": 4,
+                                      "tags": ["closed_lock_with_key"]}])
+    except RuntimeError as exc:
+        log.warning("notify: %s", exc)
+
+
+def _reauth(request: Request, body: PasswordBody, *, need_code: bool) -> None:
+    """Changing the second factor needs the password (and the current code or a recovery code)."""
+    ip = _client_ip(request)
+    wait = auth.is_locked(ip)
+    if wait:
+        raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} min.")
+    ok = auth.check_password(settings.username, body.password[:1024])
+    if ok and need_code and auth.factor.enabled:
+        ok = auth.factor.check_totp(body.code[:32]) or auth.factor.use_recovery(body.code[:32])
+    if not ok:
+        auth._record_failure(ip)
+        log.warning("2fa change refused from %s (wrong password or code)", ip)
+        raise HTTPException(401, "Wrong password or code.")
+
+
+@app.get("/api/2fa")
+async def twofa_status() -> dict:
+    return auth.factor.status()
+
+
+@app.post("/api/2fa/start")
+async def twofa_start(body: PasswordBody, request: Request) -> dict:
+    if auth.factor.source == "env":
+        raise HTTPException(400, "2FA is set with DASH_TOTP_SECRET in .env. Remove it there to manage 2FA here.")
+    if auth.factor.enabled:
+        raise HTTPException(400, "2FA is already on. Turn it off first to move it to a new app.")
+    await asyncio.to_thread(_reauth, request, body, need_code=False)
+    import pyotp
+
+    secret = pyotp.random_base32()
+    token = request.cookies.get(auth.COOKIE_NAME) or ""
+    _pending_totp[token] = (secret, time.time() + PENDING_SECONDS)
+    uri = pyotp.TOTP(secret).provisioning_uri(name=settings.username or "owner",
+                                              issuer_name=f"Labsight {SITE}".strip())
+    return {"secret": secret, "uri": uri, "qr": qr_svg(uri), "expires_in": PENDING_SECONDS}
+
+
+@app.post("/api/2fa/enable")
+async def twofa_enable(body: CodeBody, request: Request) -> dict:
+    token = request.cookies.get(auth.COOKIE_NAME) or ""
+    secret, until = _pending_totp.get(token, ("", 0.0))
+    if not secret or until < time.time():
+        _pending_totp.pop(token, None)
+        raise HTTPException(400, "Setup timed out. Start again.")
+    step = SecondFactor.matching_step(secret, body.code[:32])
+    if step is None:
+        raise HTTPException(400, "That code doesn't match. Check the time on your phone and try the next code.")
+    _pending_totp.pop(token, None)
+    codes = await asyncio.to_thread(auth.factor.enable, secret, step)
+    log.info("2fa turned on")
+    asyncio.create_task(_security_notice("2FA turned on", "Sign-in now needs an authenticator code."))
+    return {"ok": True, "recovery_codes": codes, **auth.factor.status()}
+
+
+@app.post("/api/2fa/recovery")
+async def twofa_new_codes(body: PasswordBody, request: Request) -> dict:
+    if not auth.factor.enabled:
+        raise HTTPException(400, "Turn on 2FA first.")
+    await asyncio.to_thread(_reauth, request, body, need_code=True)
+    codes = await asyncio.to_thread(auth.factor.regenerate)
+    log.info("2fa recovery codes replaced")
+    asyncio.create_task(_security_notice("New recovery codes", "The old recovery codes no longer work."))
+    return {"ok": True, "recovery_codes": codes, **auth.factor.status()}
+
+
+@app.post("/api/2fa/disable")
+async def twofa_disable(body: PasswordBody, request: Request) -> dict:
+    if auth.factor.source == "env":
+        raise HTTPException(400, "2FA is set with DASH_TOTP_SECRET in .env. Remove it there.")
+    if not auth.factor.enabled:
+        return auth.factor.status()
+    await asyncio.to_thread(_reauth, request, body, need_code=True)
+    await asyncio.to_thread(auth.factor.disable)
+    log.warning("2fa turned off")
+    asyncio.create_task(_security_notice("2FA turned off", "Sign-in now needs only the password."))
+    return {"ok": True, **auth.factor.status()}
 
 
 # ---------------------------------------------------------------- profile (display name + logo colours)

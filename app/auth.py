@@ -1,4 +1,5 @@
-"""Single-owner authentication: argon2 password, optional TOTP, server-side sessions,
+"""Single-owner authentication: argon2 password, optional second factor (authenticator app or a
+one-time recovery code, see second_factor.py), server-side sessions,
 login rate limiting. Sessions live in memory, so a container restart logs you out.
 
 Sessions end at the absolute limit (DASH_SESSION_HOURS) or after DASH_IDLE_MINUTES without
@@ -11,12 +12,13 @@ import secrets
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
+from pathlib import Path
 
-import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from .config import settings
+from .second_factor import SecondFactor
 
 COOKIE_NAME = "hd_session"
 _ph = PasswordHasher()
@@ -36,6 +38,12 @@ class Session:
 
 
 _sessions: dict[str, Session] = {}
+factor: SecondFactor = SecondFactor(Path("/nonexistent/auth.json"), settings.totp_secret)  # replaced by init()
+
+
+def init(data_dir: Path) -> None:
+    global factor
+    factor = SecondFactor(data_dir / "auth.json", settings.totp_secret)
 _failures: dict[str, deque[float]] = defaultdict(deque)
 _locked_until: dict[str, float] = {}
 
@@ -72,22 +80,33 @@ def _record_failure(ip: str) -> None:
         q.clear()
 
 
-def check_credentials(username: str, password: str, otp: str, ip: str) -> bool:
+def check_password(username: str, password: str) -> bool:
     user_ok = hmac.compare_digest(username.encode(), settings.username.encode()) and bool(settings.username)
     target_hash = settings.password_hash if user_ok else _DUMMY_HASH
     try:
         pw_ok = _ph.verify(target_hash, password)
     except (VerificationError, InvalidHashError):
         pw_ok = False
-    otp_ok = True
-    if settings.totp_secret:
-        otp_ok = pyotp.TOTP(settings.totp_secret).verify(otp.strip().replace(" ", ""), valid_window=1)
-    ok = user_ok and pw_ok and otp_ok
+    return user_ok and pw_ok
+
+
+def check_credentials(username: str, password: str, otp: str, ip: str) -> tuple[bool, bool]:
+    """(ok, recovery_code_used). The second factor is only checked after a correct password, so
+    a wrong password can't burn a recovery code or a TOTP step."""
+    ok = check_password(username, password)
+    used_recovery = False
+    if ok and factor.enabled:
+        if factor.check_totp(otp):
+            pass
+        elif factor.use_recovery(otp):
+            used_recovery = True
+        else:
+            ok = False
     if ok:
         _failures.pop(ip, None)
     else:
         _record_failure(ip)
-    return ok
+    return ok, used_recovery
 
 
 def create_session(user: str) -> str:

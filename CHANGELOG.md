@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-15
+### Added
+- **Two-factor sign-in from the profile panel** (Profile → Manage): scan a QR code with any authenticator app, confirm one code, done. No command line or `.env` editing.
+- **10 one-time recovery codes** (`XXXX-XXXX-XXXX`), shown once with Copy and Download. Stored only as argon2 hashes. The login page has "Use a recovery code instead"; using one is logged and sent as a notification with how many are left. Make new codes any time.
+- Changing or turning off 2FA needs the password plus a current code or a recovery code; wrong attempts count towards the login lock-out. Security events (2FA on/off, new codes, recovery code used) are always sent to the notification channel.
+
+### Changed
+- Authenticator codes can't be reused (replay protection), and a wrong password no longer gets as far as checking the code, so it can't burn a recovery code.
+- `DASH_TOTP_SECRET` still works and takes precedence; the profile then shows it as set in `.env`.
+
 ## [1.15.0] - 2026-12-15
 ### Added
 - **Display size** in the profile panel: Comfortable (100%), **Compact (90%, new default)** and Dense (80%). Saved per device in the browser (a phone and a 4K screen want different things), applied before the first paint, previewed live and undone if you close the panel without saving. Phones (under 720px) always use 100%.

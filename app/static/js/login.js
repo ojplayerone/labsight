@@ -40,6 +40,18 @@ fetch("/api/login-info").then((r) => r.json()).then((info) => {
   }
 }).catch(() => {});
 
+$("otp-switch").addEventListener("click", () => {
+  const rec = $("otp").getAttribute("inputmode") === "numeric";
+  $("otp").setAttribute("inputmode", rec ? "text" : "numeric");
+  $("otp").setAttribute("autocomplete", rec ? "off" : "one-time-code");
+  $("otp").setAttribute("placeholder", rec ? "XXXX-XXXX-XXXX" : "");
+  $("otp").setAttribute("autocapitalize", rec ? "characters" : "off");
+  $("otp-label").textContent = rec ? "Recovery code" : "Authenticator code";
+  $("otp-switch").textContent = rec ? "Use the authenticator app instead" : "Use a recovery code instead";
+  $("otp").value = "";
+  $("otp").focus();
+});
+
 $("login-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const btn = $("submit");

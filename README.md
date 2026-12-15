@@ -34,7 +34,8 @@ _Screenshots use the built-in demo data (`DASH_DEMO=true`)._
 - **App not exposed.** The app container has no published port; only Caddy reaches it on a private Docker network.
 - **Network allow-list.** Caddy answers only `DASH_ALLOWED_NETS` (default: private ranges, so LAN + VPN). Don't port-forward or tunnel it.
 - **Login.**
-  - One owner account. The password is stored only as an **argon2** hash, with optional **TOTP** 2FA.
+  - One owner account. The password is stored only as an **argon2** hash.
+  - **Two-factor sign-in (optional):** turn it on in **Profile → Manage**: scan the QR code with an authenticator app, confirm one code, and save the **10 one-time recovery codes** it shows. The secret and the recovery-code hashes live in `/data/auth.json` (mode 600); codes can't be replayed. Using a recovery code is logged and sent as a notification. Changing or turning off 2FA needs the password and a current code (or a recovery code). `DASH_TOTP_SECRET` in `.env` still works and then takes precedence.
   - Sessions are server-side, in **HttpOnly + Secure + SameSite=Strict** cookies, and expire after 12 h (`DASH_SESSION_HOURS`). A restart logs everyone out.
   - **Idle sign-out:** after `DASH_IDLE_MINUTES` (default 15) without mouse, keyboard, touch or scroll input the session ends on the server, and the page warns you a minute before. The page's auto-refresh does not count as activity, so a dashboard left open on a screen signs itself out. Set it to `0` to turn this off (for example for a wall display).
   - **5 failed logins** from one IP lock that IP out for 15 minutes.
@@ -67,10 +68,9 @@ cp .env.example .env && chmod 600 .env
 cp config/config.example.yaml config/config.yaml
 sudo chown 10001:10001 notes          # the app runs as uid 10001 and writes notes here
 
-# 3. Pull the image, then create the password hash (and optionally 2FA)
+# 3. Pull the image, then create the password hash
 docker compose pull
 docker compose run --rm --no-deps dashboard python -m app.cli hash-password
-docker compose run --rm --no-deps dashboard python -m app.cli totp-setup     # optional
 #    -> paste the printed lines into .env, and set DASH_HOST and DASH_USERNAME
 
 # 4. Fill in config/config.yaml and the tokens in .env (next section), then start
@@ -98,9 +98,8 @@ sudo curl -fsSL -o deploy/Caddyfile      $BASE/deploy/Caddyfile
 sudo curl -fsSL -o config/config.yaml    $BASE/config/config.example.yaml
 sudo chown 10001:10001 notes
 
-# Password hash (and optional 2FA secret), printed ready for Portainer:
+# Password hash, printed ready for Portainer (2FA is set up later in the profile panel):
 docker run --rm -it ghcr.io/ojplayerone/labsight:latest python -m app.cli hash-password
-docker run --rm -it ghcr.io/ojplayerone/labsight:latest python -m app.cli totp-setup
 ```
 
 Edit `config/config.yaml` for your lab (`sudo nano /opt/labsight/config/config.yaml`).
@@ -121,7 +120,7 @@ Under **Environment variables** add the same variables as [`.env.example`](.env.
 | `DASH_HOST` | IP or name you open the dashboard on, e.g. `192.168.1.50` |
 | `DASH_USERNAME` | your login name |
 | `DASH_PASSWORD_HASH` | the **Portainer** line printed by `hash-password` (every `$` doubled as `$$`) |
-| `DASH_TOTP_SECRET` | optional, from `totp-setup` |
+| `DASH_TOTP_SECRET` | optional; prefer **Profile → Manage** (2FA with recovery codes). If set, it takes precedence |
 | `DASH_ALLOWED_NETS` | optional, e.g. `192.168.1.0/24 10.8.0.0/24` |
 | tokens | `PROXMOX_TOKEN`, `UNIFI_API_KEY`, ... as used in your `config.yaml` |
 

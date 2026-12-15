@@ -33,8 +33,9 @@
         <input id="password" name="password" type="password" autocomplete="current-password" required>
       </div>
       <div class="field hidden" id="otp-field">
-        <label for="otp">Authenticator code</label>
-        <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*">
+        <label for="otp" id="otp-label">Authenticator code</label>
+        <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="16">
+        <button type="button" class="link-btn" id="otp-switch">Use a recovery code instead</button>
       </div>
       <div class="form-notice hidden" id="notice" role="status"></div>
       <div class="form-error" id="error" role="alert"></div>

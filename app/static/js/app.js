@@ -152,6 +152,7 @@ async function toggleProfile() {
   if (r.status === 401) { location.replace(`/login?reason=${signOutReason()}`); return; }
   if (!r.ok) return;
   const p = await r.json();
+  const tf = await fetch("/api/2fa", { credentials: "same-origin" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
   const startLogo = p.logo;
   let logo = p.logo;
   const nameIn = h("input", { type: "text", id: "profile-name", maxlength: "40", value: p.name || "", placeholder: "e.g. Oj", autocomplete: "off" });
@@ -213,12 +214,151 @@ async function toggleProfile() {
     h("label", { for: "profile-name", text: "Name" }), nameIn,
     h("label", { text: "Logo colours" }), h("div", { class: "logo-grid" }, ...opts),
     h("label", { text: "Display size" }), h("div", { class: "density-grid" }, ...dens),
+    tf ? h("div", { class: "sec-row" },
+      icon(tf.enabled ? "shieldcheck" : "shield"),
+      h("div", { class: "grow" },
+        h("b", { text: tf.enabled ? "2FA is on" : "2FA is off" }),
+        h("small", { text: tf.enabled ? `${tf.recovery_left} of ${tf.recovery_total} recovery codes left` : "Add an authenticator app" })),
+      h("button", { type: "button", class: "btn small ghost", text: "Manage",
+        onclick: () => { closeProfile(); openSecurity(); } })) : null,
     h("div", { class: "row-actions" }, msg, cancel, save));
   document.body.append(pop);
   nameIn.focus();
   nameIn.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
   document.addEventListener("keydown", profileKeys);
   document.addEventListener("pointerdown", profileOutside, true);
+}
+
+/* ============================================================ sign-in security (2FA + recovery codes) */
+function closeSecurity() {
+  document.querySelector(".sec-modal")?.remove();
+  document.removeEventListener("keydown", securityKeys);
+}
+function securityKeys(e) { if (e.key === "Escape") closeSecurity(); }
+
+async function secPost(url, body) {
+  const r = await fetch(url, { method: "POST", credentials: "same-origin", headers: jsonHeaders, body: JSON.stringify(body) });
+  if (r.status === 401 && url !== "/api/2fa/recovery" && url !== "/api/2fa/disable" && url !== "/api/2fa/start") {
+    location.replace(`/login?reason=${signOutReason()}`);
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || "Something went wrong.");
+  return data;
+}
+
+function codesView(codes, done) {
+  const text = codes.join("\n");
+  const note = h("span", { class: "msg" });
+  const copy = h("button", { type: "button", class: "btn small ghost", text: "Copy" });
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text); note.textContent = "Copied."; } catch (e) { note.textContent = "Copy didn't work; select the codes instead."; }
+  });
+  const dl = h("button", { type: "button", class: "btn small ghost" }, icon("download"), " Download");
+  dl.addEventListener("click", () => {
+    const blob = new Blob([`Labsight recovery codes (${new Date().toISOString().slice(0, 10)})\nEach code works once.\n\n${text}\n`], { type: "text/plain" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: "labsight-recovery-codes.txt" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  const ok = h("button", { type: "button", class: "btn small", text: "I've saved them" });
+  ok.addEventListener("click", done);
+  return [
+    h("p", { class: "sec-warn", text: "Save these recovery codes somewhere safe (a password manager is ideal). Each one signs you in once without the authenticator app. They won't be shown again." }),
+    h("ol", { class: "rc-list" }, codes.map((c) => h("li", { text: c }))),
+    h("div", { class: "row-actions" }, note, copy, dl, ok),
+  ];
+}
+
+async function openSecurity() {
+  closeSecurity();
+  const body = h("div", { class: "sec-body" });
+  const modal = h("div", { class: "live-modal sec-modal", role: "dialog", "aria-label": "Sign-in security",
+    onclick: (e) => { if (e.target === modal) closeSecurity(); } },
+  h("div", { class: "live-box sec-box" },
+    h("div", { class: "live-head" }, icon("shieldcheck"), h("b", { text: "Sign-in security" }), h("span", { class: "grow" }),
+      h("button", { class: "icon-btn", type: "button", title: "Close (Esc)", onclick: closeSecurity }, icon("x"))),
+    body));
+  document.body.append(modal);
+  document.addEventListener("keydown", securityKeys);
+
+  const pw = (ph = "Your Labsight password") => h("input", { type: "password", autocomplete: "current-password", placeholder: ph });
+  const code = () => h("input", { type: "text", inputmode: "text", autocomplete: "one-time-code", maxlength: "16", placeholder: "6-digit code or a recovery code" });
+  const err = () => h("div", { class: "form-error", role: "alert" });
+
+  async function show() {
+    const st = await fetch("/api/2fa", { credentials: "same-origin" }).then((r) => r.json());
+    body.replaceChildren();
+    if (!st.enabled) {
+      const p = pw(); const e = err();
+      const go = h("button", { type: "button", class: "btn small", text: "Set up 2FA" });
+      go.addEventListener("click", async () => {
+        e.textContent = ""; go.disabled = true;
+        try { setupStep(await secPost("/api/2fa/start", { password: p.value })); } catch (x) { e.textContent = x.message; } finally { go.disabled = false; }
+      });
+      p.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go.click(); });
+      body.append(
+        h("p", { text: "Two-factor sign-in (2FA) asks for a 6-digit code from an authenticator app (1Password, Google Authenticator, Microsoft Authenticator, Authy…) after your password. You also get 10 recovery codes for when your phone isn't to hand." }),
+        h("label", { text: "Confirm your password to start" }), p, e, h("div", { class: "row-actions" }, go));
+      p.focus();
+      return;
+    }
+    const left = st.recovery_left;
+    const items = [
+      h("div", { class: "sec-status" }, icon("shieldcheck"), h("div", {},
+        h("b", { text: "2FA is on" }),
+        h("small", { text: st.source === "env" ? "Set with DASH_TOTP_SECRET in .env (turn it off there)." : "Set up here, stored on the server." }))),
+      h("div", { class: `sec-status ${left <= 2 ? "warn" : ""}` }, icon("lock"), h("div", {},
+        h("b", { text: `${left} of ${st.recovery_total} recovery codes left` }),
+        h("small", { text: left <= 2 ? "Make new codes soon." : "Each code works once." }))),
+    ];
+    const p = pw(); const c = code(); const e = err();
+    const regen = h("button", { type: "button", class: "btn small ghost", text: "Make new recovery codes" });
+    regen.addEventListener("click", async () => {
+      e.textContent = ""; regen.disabled = true;
+      try {
+        const res = await secPost("/api/2fa/recovery", { password: p.value, code: c.value });
+        body.replaceChildren(h("h4", { text: "New recovery codes" }), h("p", { class: "tiny muted", text: "The old codes no longer work." }), ...codesView(res.recovery_codes, closeSecurity));
+      } catch (x) { e.textContent = x.message; } finally { regen.disabled = false; }
+    });
+    const off = h("button", { type: "button", class: "btn small ghost danger", text: "Turn off 2FA" });
+    off.addEventListener("click", async () => {
+      e.textContent = ""; off.disabled = true;
+      try { await secPost("/api/2fa/disable", { password: p.value, code: c.value }); await show(); } catch (x) { e.textContent = x.message; } finally { off.disabled = false; }
+    });
+    body.append(...items,
+      h("p", { class: "tiny muted", text: "Changes need your password and a current code (or a recovery code)." }),
+      p, c, e, h("div", { class: "row-actions" }, regen, st.source === "env" ? null : off));
+  }
+
+  function setupStep(s) {
+    const c = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", placeholder: "123456" });
+    const e = err();
+    const turnOn = h("button", { type: "button", class: "btn small", text: "Turn on 2FA" });
+    turnOn.addEventListener("click", async () => {
+      e.textContent = ""; turnOn.disabled = true;
+      try {
+        const res = await secPost("/api/2fa/enable", { code: c.value });
+        body.replaceChildren(h("h4", { text: "2FA is on" }), ...codesView(res.recovery_codes, closeSecurity));
+      } catch (x) { e.textContent = x.message; } finally { turnOn.disabled = false; }
+    });
+    c.addEventListener("keydown", (ev) => { if (ev.key === "Enter") turnOn.click(); });
+    const secret = s.secret.replace(/(.{4})/g, "$1 ").trim();
+    body.replaceChildren(
+      h("ol", { class: "sec-steps" },
+        h("li", { text: "Open your authenticator app and add an account by scanning this QR code." }),
+        h("li", { text: "Type the 6-digit code it shows to confirm." })),
+      h("div", { class: "qr-wrap" },
+        h("img", { class: "qr", alt: "QR code for your authenticator app", src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.qr)}` }),
+        h("div", { class: "qr-side" },
+          h("small", { class: "muted", text: "Can't scan? Enter this key:" }),
+          h("code", { class: "secret", text: secret }),
+          h("small", { class: "muted", text: "Time-based, 6 digits, 30 seconds." }))),
+      h("label", { text: "Code from the app" }), c, e,
+      h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn small ghost", text: "Cancel", onclick: closeSecurity }), turnOn));
+    c.focus();
+  }
+
+  try { await show(); } catch (e) { body.replaceChildren(h("p", { text: "Cannot reach the server." })); }
 }
 
 function setThemeIcon() {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -16,5 +17,6 @@ os.environ.update({
     "DASH_COOKIE_SECURE": "false",
     "DASH_CONFIG": str(Path(__file__).parent / "fixtures" / "missing.yaml"),
     "DASH_NOTES_DIR": str(Path(__file__).parent / "fixtures" / "notes"),
+    "DASH_DATA_DIR": tempfile.mkdtemp(prefix="labsight-test-"),
 })
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
