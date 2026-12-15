@@ -103,10 +103,7 @@ function buildChrome() {
     setThemeIcon();
   });
   $("refresh-btn").addEventListener("click", () => load(true));
-  $("logout-btn").addEventListener("click", async () => {
-    await fetch("/api/logout", { method: "POST", headers: { "X-Requested-With": "homelab-dashboard" } });
-    location.replace("/login");
-  });
+  $("logout-btn").addEventListener("click", signOut);
   window.addEventListener("hashchange", route);
   initGlobalSearch();
 }
@@ -131,6 +128,11 @@ function applyLogo(logo) {
   if (!logo) return;
   document.documentElement.setAttribute("data-logo", logo);
   try { localStorage.setItem("hd-logo", logo); } catch (e) { /* ignore */ }
+}
+
+async function signOut() {
+  try { await fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "homelab-dashboard" } }); } catch (e) { /* still leave */ }
+  location.replace("/login");
 }
 
 let profileRevert = null; // undoes the live preview if the panel closes without Save
@@ -221,7 +223,8 @@ async function toggleProfile() {
         h("small", { text: tf.enabled ? `${tf.recovery_left} of ${tf.recovery_total} recovery codes left` : "Add an authenticator app" })),
       h("button", { type: "button", class: "btn small ghost", text: "Manage",
         onclick: () => { closeProfile(); openSecurity(); } })) : null,
-    h("div", { class: "row-actions" }, msg, cancel, save));
+    h("div", { class: "row-actions" }, msg, cancel, save),
+    h("button", { type: "button", class: "profile-signout", onclick: () => { profileRevert = null; signOut(); } }, icon("logout"), " Sign out"));
   document.body.append(pop);
   nameIn.focus();
   nameIn.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });

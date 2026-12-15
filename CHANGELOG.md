@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-15
+### Added
+- **Sign out** button at the bottom of the profile panel (until now only the small icon next to the avatar signed you out).
+
 ## [1.16.0] - 2026-12-15
 ### Added
 - **Two-factor sign-in from the profile panel** (Profile → Manage): scan a QR code with any authenticator app, confirm one code, done. No command line or `.env` editing.
