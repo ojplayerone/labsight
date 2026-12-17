@@ -216,6 +216,7 @@ async function toggleProfile() {
     h("p", { class: "hint", text: "Name and logo are saved on the server, so every device sees the same. Display size is saved on this device." }),
     h("label", { for: "profile-name", text: "Name" }), nameIn,
     h("label", { text: "Logo colours" }), h("div", { class: "logo-grid" }, ...opts),
+    h("p", { class: "tiny muted", text: "Also used for the home-screen app icon (Auto: light or dark, matching the theme). A phone keeps the icon it was added with: to change it, save, then remove the icon and add Labsight to the home screen again." }),
     h("label", { text: "Display size" }), h("div", { class: "density-grid" }, ...dens),
     tf ? h("div", { class: "sec-row" },
       icon(tf.enabled ? "shieldcheck" : "shield"),

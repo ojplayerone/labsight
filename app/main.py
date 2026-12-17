@@ -32,7 +32,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.17.1"
+VERSION = "1.17.2"
 
 problems = settings.validate()
 if problems:
@@ -1421,11 +1421,28 @@ async def login_page(request: Request) -> Response:
     return FileResponse(STATIC / "login.html")
 
 
+APP_ICONS = ("aurora", "midnight", "unifi-proxmox", "classic-light", "classic-dark", "emerald", "sunset", "berry")
+
+
 @app.get("/manifest.webmanifest")
-async def manifest() -> Response:
-    """Lets phones and desktops install Labsight as an app (served at the root so its scope is the whole site)."""
-    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json",
-                        headers={"Cache-Control": "no-cache"})
+async def manifest(icon: str = "aurora", theme: str = "light") -> Response:
+    """Lets phones and desktops install Labsight as an app (served at the root so its scope is the whole site).
+    The page asks for the icon that matches its current theme and logo colours (theme.js), so the installed
+    app gets that icon. Unknown values fall back to the default."""
+    icon = icon if icon in APP_ICONS else "aurora"
+    bg = "#0a0e16" if theme == "dark" else "#f3f5f9"
+    base = f"/static/img/icons/{icon}"
+    body = {
+        "name": "Labsight", "short_name": "Labsight", "description": "Your home lab at a glance",
+        "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
+        "background_color": bg, "theme_color": bg,
+        "icons": [
+            {"src": f"{base}-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": f"{base}-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": f"{base}-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    return JSONResponse(body, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")

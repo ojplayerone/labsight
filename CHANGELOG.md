@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-17
+### Changed
+- **The home-screen app icon matches the look**: Auto gives the light (Aurora) icon in the light theme and the dark (Midnight) icon in the dark theme, and every logo colour in the profile has its own icon. The page points the phone at the matching icon, so adding Labsight to the home screen saves that one. Phones keep the icon they were added with: to change it, remove the icon and add it again (Profile shows the hint).
+- The browser bar colour follows Labsight's own theme switch instead of the system setting.
+- Icons are pre-rendered by `tools/make_icons.py` (32 PNGs); the manifest is generated per icon and theme.
+
 ## [1.17.1] - 2026-12-17
 ### Added
 - **Separate idle limit for the installed app:** `DASH_APP_IDLE_MINUTES` (default 15) applies when you sign in from the home-screen app, with a password or a passkey; browsers keep `DASH_IDLE_MINUTES`. It can only shorten the limit, so claiming to be the app never keeps a session alive longer.
@@ -274,7 +280,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.1...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.2...HEAD
+[1.17.2]: https://github.com/ojplayerone/labsight/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/ojplayerone/labsight/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/ojplayerone/labsight/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/ojplayerone/labsight/compare/v1.16.0...v1.16.1

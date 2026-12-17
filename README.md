@@ -236,6 +236,8 @@ Labsight can sit on your home screen and open full screen, without the browser b
 - **Android (Chrome):** ⋮ → **Install app** (or **Add to Home screen**).
 - **Windows / macOS (Chrome, Edge):** the install icon in the address bar, or ⋮ → **Cast, save and share → Install page as app**.
 
+The icon matches what Labsight looks like on that device when you add it: with the default **Auto** logo you get the light icon in the light theme and the dark one in the dark theme, and every logo colour in **Profile** has its own icon. Phones keep the icon they were added with, so to change it later, switch the theme or logo colour, then remove the icon and add it again. (`tools/make_icons.py` regenerates the icons if you change a logo colour.)
+
 The device has to trust Caddy's local CA first (see above), or the browser won't offer to install. It's the same site with the same sign-in, and nothing is cached offline: with no connection to the lab it shows nothing rather than old data.
 
 ## Pages

@@ -183,6 +183,18 @@ def test_manifest_is_public(client):
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
     m = r.json()
     assert m["display"] == "standalone" and any(i["purpose"] == "maskable" for i in m["icons"])
+    assert all("/icons/aurora-" in i["src"] for i in m["icons"]) and m["background_color"] == "#f3f5f9"
     for i in m["icons"]:
         assert client.get(i["src"]).status_code == 200
-    assert client.get("/static/img/apple-touch-icon.png").status_code == 200
+
+
+def test_manifest_follows_theme_and_logo(client):
+    from app.main import APP_ICONS
+    m = client.get("/manifest.webmanifest?icon=midnight&theme=dark").json()
+    assert all("/icons/midnight-" in i["src"] for i in m["icons"]) and m["theme_color"] == "#0a0e16"
+    for v in APP_ICONS:                                  # every variant has all its files
+        for size in ("180", "192", "512", "maskable"):
+            assert client.get(f"/static/img/icons/{v}-{size}.png").status_code == 200, (v, size)
+    # anything unexpected falls back to the default, never into a path
+    m = client.get("/manifest.webmanifest?icon=../../etc/passwd&theme=x").json()
+    assert all("/icons/aurora-" in i["src"] for i in m["icons"])
