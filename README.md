@@ -212,7 +212,7 @@ Then delete the local copy. The CA lives in the `caddy_data` volume: back it up,
 
 Labsight answers on the IP (`DASH_HOST`) and, optionally, on a local name such as `labsight.home.arpa`. Passkeys need the name: they belong to a host name and never work on an IP address.
 
-1. In your router's local DNS, point the name at the Docker host (UniFi: **Settings → Routing → DNS → Create Entry**, type A record). `.home.arpa` is the name space reserved for home networks, so it never clashes with a real domain.
+1. In your router's local DNS, point the name at the Docker host with an A record (UniFi Network 9.4 and later: **Settings → Policy Table → Create New Policy → DNS → Host (A)**; older versions: Policy Engine → DNS, or Settings → Routing → DNS). `.home.arpa` is the name space reserved for home networks, so it never clashes with a real domain. Only clients that use the router as their DNS server resolve it, so check your VPN profiles hand out that DNS server too.
 2. Add `DASH_NAME=labsight.home.arpa` to `.env` (Portainer: the stack's environment variables).
 3. `docker compose up -d --force-recreate`. Caddy issues a certificate for the name from the same local CA, so devices that already trust it need nothing new.
 4. Open `https://labsight.home.arpa:8443`. The IP keeps working.
