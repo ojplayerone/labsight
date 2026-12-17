@@ -7,7 +7,7 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 
-One self-hosted page for the whole lab: **Proxmox VE, Proxmox Backup Server, Portainer, UniFi Network & Protect, Home Assistant and GitHub**, plus service up/down checks and your own Markdown notes. Light and dark theme, three display sizes that fill any screen, login with optional 2FA, HTTPS only.
+One self-hosted page for the whole lab: **Proxmox VE, Proxmox Backup Server, Portainer, UniFi Network & Protect, Home Assistant and GitHub**, plus service up/down checks and your own Markdown notes. Light and dark theme, three display sizes that fill any screen, sign-in with a passkey or a password plus optional 2FA, installable as an app on your phone, HTTPS only.
 
 | | |
 |---|---|
