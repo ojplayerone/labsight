@@ -254,6 +254,7 @@ class Notifier:
         self.include_security = bool(cfg.get("include_security", False))
         self.resolved = bool(cfg.get("resolved", True))
         self.max_per_cycle = max(1, int(cfg.get("max_per_cycle", 5)))
+        self.updates = bool(cfg.get("updates", False))
         self.channel = Ntfy(cfg["ntfy"]) if isinstance(cfg.get("ntfy"), dict) else None
         self.last_ok: float | None = None
         self.last_error: str | None = None
@@ -268,6 +269,7 @@ class Notifier:
         t = self.channel.topic if self.channel else ""
         return {"enabled": True, "channel": "ntfy", "topic": (t[:4] + "…") if t else "",
                 "min_level": self.min_level, "delay_seconds": self.delay, "include_security": self.include_security,
+                "updates": self.updates,
                 "last_ok": self.last_ok, "last_error": self.last_error, "sent": self.sent}
 
     async def deliver(self, events: list[dict]) -> None:
@@ -282,6 +284,19 @@ class Notifier:
             return
         self.last_ok, self.last_error = time.time(), None
         self.sent += len(messages)
+
+    async def send_raw(self, message: dict) -> None:
+        """One ready-made message (update notices). Failures are recorded, never raised."""
+        if not self.channel:
+            return
+        try:
+            await self.channel.send([message])
+        except RuntimeError as exc:
+            self.last_error = str(exc)
+            log.warning("notify: %s", exc)
+            return
+        self.last_ok, self.last_error = time.time(), None
+        self.sent += 1
 
     async def test(self) -> None:
         if not self.channel:

@@ -21,17 +21,18 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
-from . import alerting, auth, demo, summary
+from . import alerting, auth, demo, summary, updates_watch
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
+from .passkeys import Passkeys
 from .second_factor import SecondFactor, qr_svg
 
 log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.16.1"
+VERSION = "1.17.0"
 
 problems = settings.validate()
 if problems:
@@ -66,7 +67,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 async def headers_and_auth(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     path = request.url.path
     push = path in (PUSH_PATH, API_PATH)  # authenticated by their own bearer secrets, not by a session
-    public = push or path in ("/login", "/api/login", "/api/login-info", "/healthz") or path.startswith("/static/")
+    public = push or path in ("/login", "/api/login", "/api/login-info", "/healthz", "/manifest.webmanifest",
+                              "/api/passkey/login/start", "/api/passkey/login/finish") or path.startswith("/static/")
     if not public and not auth.get_session(request.cookies.get(auth.COOKIE_NAME)):
         if path.startswith("/api/"):
             resp: Response = JSONResponse({"detail": "not authenticated"}, status_code=401)
@@ -112,8 +114,8 @@ async def login(body: LoginBody, request: Request) -> Response:
         log.warning("failed login from %s", ip)
         await asyncio.sleep(0.6)
         return JSONResponse({"detail": "Invalid credentials."}, status_code=401)
-    token = auth.create_session(settings.username)
     log.info("login from %s", ip)
+    resp = _signed_in()
     if used_recovery:
         left = len(auth.factor.recovery)
         log.warning("login from %s used a recovery code (%d left)", ip, left)
@@ -121,6 +123,11 @@ async def login(body: LoginBody, request: Request) -> Response:
             "Recovery code used to sign in",
             f"Someone signed in to Labsight with a recovery code from {ip}. {left} recovery codes left. "
             "If this wasn't you, change the password and make new codes now."))
+    return resp
+
+
+def _signed_in() -> JSONResponse:
+    token = auth.create_session(settings.username)
     resp = JSONResponse({"ok": True})
     resp.set_cookie(auth.COOKIE_NAME, token, max_age=int(settings.session_hours * 3600), httponly=True,
                     secure=settings.cookie_secure, samesite="strict", path="/")
@@ -152,7 +159,8 @@ async def session_activity(request: Request) -> dict:
 @app.get("/api/login-info")
 async def login_info() -> dict:
     return {"otp": auth.factor.enabled, "site": lab.get("site_name") or "Home Lab", "demo": settings.demo,
-            "logo": _profile.get("logo") or DEFAULT_LOGO, "version": VERSION}
+            "logo": _profile.get("logo") or DEFAULT_LOGO, "version": VERSION,
+            "passkey": passkeys.rp_id if passkeys.enabled else None}
 
 
 # ---------------------------------------------------------------- data hub
@@ -671,6 +679,7 @@ async def data(force: bool = False) -> dict:
 # ---------------------------------------------------------------- card layout (saved on the server)
 DATA_DIR = Path(os.environ.get("DASH_DATA_DIR", "/data"))
 auth.init(DATA_DIR)
+passkeys = Passkeys(DATA_DIR / "passkeys.json", settings.host_name, settings.username)
 LAYOUT_FILE = DATA_DIR / "layout.json"
 _LAYOUT_ID = re.compile(r"^[A-Za-z0-9:_\- .]{1,80}$")
 
@@ -696,6 +705,9 @@ if isinstance(lab.get("notify"), dict) and not settings.demo:
         log.error("config: %s (notifications are off)", p)
     if notifier.problems():
         notifier = None
+# New updates on the Updates page -> one batched message (notify.updates: true).
+update_watch = (updates_watch.UpdateWatch(DATA_DIR / "updates-seen.json")
+                if notifier and (lab.get("notify") or {}).get("updates") else None)
 
 
 def _ready() -> bool:
@@ -720,6 +732,11 @@ async def _notify_loop() -> None:
                     _alerts(), min_level=notifier.min_level, delay=notifier.delay,
                     include_security=notifier.include_security, resolved=notifier.resolved)
                 await notifier.deliver(events)
+                if update_watch:
+                    pending = _updates()
+                    msg = updates_watch.build_message(update_watch.check(pending), SITE, len(pending))
+                    if msg:
+                        await notifier.send_raw(msg)
         except Exception:  # the loop must survive anything
             log.exception("notify loop")
         await asyncio.sleep(REFRESH)
@@ -1047,6 +1064,85 @@ async def twofa_disable(body: PasswordBody, request: Request) -> dict:
     return {"ok": True, **auth.factor.status()}
 
 
+# ---------------------------------------------------------------- passkeys (see app/passkeys.py)
+class PasskeyFinish(BaseModel):
+    credential: dict
+    name: str = ""
+
+
+class PasskeyLogin(BaseModel):
+    id: str = ""
+    credential: dict
+
+
+@app.get("/api/passkeys")
+async def passkey_list() -> dict:
+    return passkeys.status()
+
+
+@app.post("/api/passkeys/register/start")
+async def passkey_register_start(body: PasswordBody, request: Request) -> dict:
+    """Adding a passkey needs the password, plus the current code when 2FA is on."""
+    await asyncio.to_thread(_reauth, request, body, need_code=True)
+    try:
+        return {"options": passkeys.registration_options(request.cookies.get(auth.COOKIE_NAME) or "")}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.post("/api/passkeys/register/finish")
+async def passkey_register_finish(body: PasskeyFinish, request: Request) -> dict:
+    try:
+        key = await asyncio.to_thread(passkeys.register, request.cookies.get(auth.COOKIE_NAME) or "",
+                                      body.credential, body.name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    log.info("passkey added: %s", key["name"])
+    asyncio.create_task(_security_notice("Passkey added",
+                                         f"A passkey named \"{key['name']}\" can now sign in to Labsight."))
+    return {"ok": True, **passkeys.status()}
+
+
+@app.post("/api/passkeys/{cid}/remove")
+async def passkey_remove(cid: str, body: PasswordBody, request: Request) -> dict:
+    await asyncio.to_thread(_reauth, request, body, need_code=False)
+    name = next((k.get("name") for k in passkeys.keys if k["id"] == cid), None)
+    if not await asyncio.to_thread(passkeys.remove, cid):
+        raise HTTPException(404, "No such passkey.")
+    log.warning("passkey removed: %s", name)
+    asyncio.create_task(_security_notice("Passkey removed", f"The passkey \"{name}\" can no longer sign in."))
+    return {"ok": True, **passkeys.status()}
+
+
+@app.post("/api/passkey/login/start")
+async def passkey_login_start(request: Request) -> Response:
+    wait = auth.is_locked(_client_ip(request))
+    if wait:
+        return JSONResponse({"detail": f"Too many attempts. Try again in {wait // 60 + 1} min."}, status_code=429)
+    try:
+        rid, options = passkeys.login_options()
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    return JSONResponse({"id": rid, "options": options})
+
+
+@app.post("/api/passkey/login/finish")
+async def passkey_login_finish(body: PasskeyLogin, request: Request) -> Response:
+    ip = _client_ip(request)
+    wait = auth.is_locked(ip)
+    if wait:
+        return JSONResponse({"detail": f"Too many attempts. Try again in {wait // 60 + 1} min."}, status_code=429)
+    key = await asyncio.to_thread(passkeys.login, body.id[:64], body.credential)
+    if not key:
+        auth._record_failure(ip)
+        log.warning("failed passkey sign-in from %s", ip)
+        await asyncio.sleep(0.6)
+        return JSONResponse({"detail": "That passkey didn't work. Try again or use your password."}, status_code=401)
+    auth._failures.pop(ip, None)
+    log.info("login from %s with passkey %s", ip, key.get("name"))
+    return _signed_in()
+
+
 # ---------------------------------------------------------------- profile (display name + logo colours)
 PROFILE_FILE = DATA_DIR / "profile.json"
 LOGOS = ("auto", "aurora", "midnight", "unifi-proxmox", "classic", "emerald", "sunset", "berry")
@@ -1321,6 +1417,13 @@ async def login_page(request: Request) -> Response:
     if auth.get_session(request.cookies.get(auth.COOKIE_NAME)):
         return RedirectResponse("/", status_code=303)
     return FileResponse(STATIC / "login.html")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest() -> Response:
+    """Lets phones and desktops install Labsight as an app (served at the root so its scope is the whole site)."""
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")

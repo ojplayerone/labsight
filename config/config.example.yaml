@@ -110,6 +110,7 @@ notify:                                   # optional: alerts on your phone (READ
   min_level: warning                      # warning or critical
   delay_seconds: 120                      # must last this long before a message
   include_security: false                 # true also sends Protect alarm/siren/sensor alerts
+  updates: true                           # one message when new updates appear (Proxmox, PBS, UniFi, images, HA, PRs)
 
 services:                                 # tiles on the Services page + up/down checks
   - { name: Proxmox, url: "https://192.168.1.11:8006", group: Infrastructure, icon: server }

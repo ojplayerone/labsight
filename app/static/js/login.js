@@ -1,4 +1,5 @@
 import { icon } from "./icons.js";
+import { cancelled, getPasskey, passkeysSupported } from "./webauthn.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -34,6 +35,17 @@ fetch("/api/login-info").then((r) => r.json()).then((info) => {
   if (info.otp) $("otp-field").classList.remove("hidden");
   if (info.site) { $("site-name").textContent = info.site; document.title = `Sign in · ${info.site}`; }
   if (info.demo) $("demo-note").textContent = "Demo data";
+  if (info.passkey && passkeysSupported()) {
+    if (location.hostname === info.passkey) {
+      $("passkey-box").classList.remove("hidden");
+    } else {
+      // Passkeys belong to the name, not the IP: point to the address where they work.
+      const url = `https://${info.passkey}${location.port ? `:${location.port}` : ""}/login`;
+      $("passkey-hint").replaceChildren(document.createTextNode("Passkeys work at "),
+        Object.assign(document.createElement("a"), { href: url, textContent: info.passkey }));
+      $("passkey-hint").classList.remove("hidden");
+    }
+  }
   if (info.logo) {
     document.documentElement.setAttribute("data-logo", info.logo);
     try { localStorage.setItem("hd-logo", info.logo); } catch (e) { /* ignore */ }
@@ -72,6 +84,31 @@ $("login-form").addEventListener("submit", async (ev) => {
     $("password").focus();
   } catch (e) {
     $("error").textContent = "Cannot reach the server.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("passkey-btn").prepend(icon("passkey"));
+$("passkey-btn").addEventListener("click", async () => {
+  const btn = $("passkey-btn");
+  btn.disabled = true;
+  $("error").textContent = "";
+  const post = (url, body) => fetch(url, {
+    method: "POST", credentials: "same-origin", body: JSON.stringify(body || {}),
+    headers: { "Content-Type": "application/json", "X-Requested-With": "homelab-dashboard" },
+  });
+  try {
+    const start = await post("/api/passkey/login/start");
+    const s = await start.json().catch(() => ({}));
+    if (!start.ok) { $("error").textContent = s.detail || "Passkey sign-in isn't available."; return; }
+    const credential = await getPasskey(s.options);
+    const r = await post("/api/passkey/login/finish", { id: s.id, credential });
+    if (r.ok) { location.replace("/"); return; }
+    const body = await r.json().catch(() => ({}));
+    $("error").textContent = body.detail || "Passkey sign-in failed.";
+  } catch (e) {
+    if (!cancelled(e)) $("error").textContent = "Passkey sign-in failed. Use your password instead.";
   } finally {
     btn.disabled = false;
   }

@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-17
+### Added
+- **Passkey sign-in** (Face ID, Touch ID, Windows Hello, 1Password, security keys). Add, list and remove passkeys in **Profile → Manage**; the login page gets **Sign in with a passkey**. User verification is required, challenges work once, and only public keys are stored (`/data/passkeys.json`). Adding needs the password plus a 2FA code when 2FA is on; removing needs the password. Both send a security notification. Password, 2FA and recovery codes stay as the fallback.
+- **Local name `DASH_NAME`** (e.g. `labsight.home.arpa`): Caddy serves it next to the IP with a certificate from the same local CA. Passkeys need it, because they can't be tied to an IP address. On the IP, the login page links to the name.
+- **Install as an app:** web app manifest, home-screen icons (including a maskable one for Android) and Apple meta tags, so Labsight opens full screen from the home screen on iPhone, Android and desktop. Safe-area padding for the iPhone notch and home bar. No service worker and no offline cache.
+- **Update notifications** (`notify.updates: true`): one batched ntfy message when new updates appear on the Updates page. Seeded silently on first run and remembered across restarts (`updates-seen.json`).
+
+### Changed
+- A wrong password in the security window no longer signs you out of the page.
+
 ## [1.16.1] - 2026-12-15
 ### Added
 - **Sign out** button at the bottom of the profile panel (until now only the small icon next to the avatar signed you out).
@@ -260,7 +270,23 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/ojplayerone/labsight/compare/v1.16.1...v1.17.0
+[1.16.1]: https://github.com/ojplayerone/labsight/compare/v1.16.0...v1.16.1
+[1.16.0]: https://github.com/ojplayerone/labsight/compare/v1.15.0...v1.16.0
+[1.15.0]: https://github.com/ojplayerone/labsight/compare/v1.14.2...v1.15.0
+[1.14.2]: https://github.com/ojplayerone/labsight/compare/v1.14.1...v1.14.2
+[1.14.1]: https://github.com/ojplayerone/labsight/compare/v1.14.0...v1.14.1
+[1.12.0]: https://github.com/ojplayerone/labsight/compare/v1.11.1...v1.12.0
+[1.11.1]: https://github.com/ojplayerone/labsight/compare/v1.11.0...v1.11.1
+[1.11.0]: https://github.com/ojplayerone/labsight/compare/v1.10.0...v1.11.0
+[1.10.0]: https://github.com/ojplayerone/labsight/compare/v1.9.0...v1.10.0
+[1.9.0]: https://github.com/ojplayerone/labsight/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/ojplayerone/labsight/compare/v1.7.1...v1.8.0
+[1.7.1]: https://github.com/ojplayerone/labsight/compare/v1.7.0...v1.7.1
+[1.7.0]: https://github.com/ojplayerone/labsight/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/ojplayerone/labsight/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/ojplayerone/labsight/compare/v1.4.0...v1.5.0
 [1.14.0]: https://github.com/ojplayerone/labsight/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/ojplayerone/labsight/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/ojplayerone/labsight/compare/v1.12.0...v1.12.1

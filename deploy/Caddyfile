@@ -4,7 +4,8 @@
 	default_sni {$DASH_HOST}
 }
 
-https://{$DASH_HOST}:8443 {
+# The IP (DASH_HOST) and, optionally, a local name (DASH_NAME, e.g. labsight.home.arpa) for passkeys.
+https://{$DASH_HOST}:8443, https://{$DASH_NAME:localhost}:8443 {
 	# Certificate from Caddy's own local CA. Trust its root once on your devices (see README).
 	tls internal
 

@@ -34,6 +34,7 @@ services:
       - "8443:8443"
     environment:
       DASH_HOST: ${DASH_HOST:?set DASH_HOST in the stack environment variables}
+      DASH_NAME: ${DASH_NAME:-localhost}
       DASH_ALLOWED_NETS: ${DASH_ALLOWED_NETS:-private_ranges}
     volumes:
       - /opt/labsight/deploy/Caddyfile:/etc/caddy/Caddyfile:ro

@@ -36,6 +36,7 @@ _Screenshots use the built-in demo data (`DASH_DEMO=true`)._
 - **Login.**
   - One owner account. The password is stored only as an **argon2** hash.
   - **Two-factor sign-in (optional):** turn it on in **Profile → Manage**: scan the QR code with an authenticator app, confirm one code, and save the **10 one-time recovery codes** it shows. The secret and the recovery-code hashes live in `/data/auth.json` (mode 600); codes can't be replayed. Using a recovery code is logged and sent as a notification. Changing or turning off 2FA needs the password and a current code (or a recovery code). `DASH_TOTP_SECRET` in `.env` still works and then takes precedence.
+  - **Passkeys (optional):** sign in with Face ID, Touch ID, Windows Hello, 1Password or a security key (see [Passkeys](#passkeys)). User verification is required, so a passkey counts as both factors and can't be phished. Adding one needs the password (and a code when 2FA is on). Only public keys are stored, in `/data/passkeys.json`.
   - Sessions are server-side, in **HttpOnly + Secure + SameSite=Strict** cookies, and expire after 12 h (`DASH_SESSION_HOURS`). A restart logs everyone out.
   - **Idle sign-out:** after `DASH_IDLE_MINUTES` (default 15) without mouse, keyboard, touch or scroll input the session ends on the server, and the page warns you a minute before. The page's auto-refresh does not count as activity, so a dashboard left open on a screen signs itself out. Set it to `0` to turn this off (for example for a wall display).
   - **5 failed logins** from one IP lock that IP out for 15 minutes.
@@ -121,6 +122,7 @@ Under **Environment variables** add the same variables as [`.env.example`](.env.
 | `DASH_USERNAME` | your login name |
 | `DASH_PASSWORD_HASH` | the **Portainer** line printed by `hash-password` (every `$` doubled as `$$`) |
 | `DASH_TOTP_SECRET` | optional; prefer **Profile → Manage** (2FA with recovery codes). If set, it takes precedence |
+| `DASH_NAME` | optional local name, e.g. `labsight.home.arpa` (needed for passkeys) |
 | `DASH_ALLOWED_NETS` | optional, e.g. `192.168.1.0/24 10.8.0.0/24` |
 | tokens | `PROXMOX_TOKEN`, `UNIFI_API_KEY`, ... as used in your `config.yaml` |
 
@@ -205,6 +207,36 @@ Import `caddy-root.crt` into:
 - **Android:** Settings → Security → Install certificate
 
 Then delete the local copy. The CA lives in the `caddy_data` volume: back it up, or every device has to trust a new one.
+
+## Local name (`DASH_NAME`)
+
+Labsight answers on the IP (`DASH_HOST`) and, optionally, on a local name such as `labsight.home.arpa`. Passkeys need the name: they belong to a host name and never work on an IP address.
+
+1. In your router's local DNS, point the name at the Docker host (UniFi: **Settings → Routing → DNS → Create Entry**, type A record). `.home.arpa` is the name space reserved for home networks, so it never clashes with a real domain.
+2. Add `DASH_NAME=labsight.home.arpa` to `.env` (Portainer: the stack's environment variables).
+3. `docker compose up -d --force-recreate`. Caddy issues a certificate for the name from the same local CA, so devices that already trust it need nothing new.
+4. Open `https://labsight.home.arpa:8443`. The IP keeps working.
+
+To undo it: remove `DASH_NAME` and the DNS record, and recreate.
+
+## Passkeys
+
+Once `DASH_NAME` is set, open Labsight **at the name**, then **Profile → Manage → Passkeys → Add a passkey**. Confirm with your password (and a 2FA code if it's on); your device then asks for Face ID, Touch ID, Windows Hello or its PIN. Afterwards the login page shows **Sign in with a passkey**.
+
+- Add one per device, or let iCloud Keychain, Google Password Manager or 1Password sync it ("synced" in the list).
+- The password, the authenticator app and the recovery codes keep working as the fallback. Keep them.
+- Removing a passkey needs the password. Adding or removing one sends a security notification.
+- On the IP address, the login page shows a link to the name instead of the passkey button.
+
+## Install as an app
+
+Labsight can sit on your home screen and open full screen, without the browser bar.
+
+- **iPhone / iPad (Safari):** Share → **Add to Home Screen**.
+- **Android (Chrome):** ⋮ → **Install app** (or **Add to Home screen**).
+- **Windows / macOS (Chrome, Edge):** the install icon in the address bar, or ⋮ → **Cast, save and share → Install page as app**.
+
+The device has to trust Caddy's local CA first (see above), or the browser won't offer to install. It's the same site with the same sign-in, and nothing is cached offline: with no connection to the lab it shows nothing rather than old data.
 
 ## Pages
 
@@ -299,6 +331,7 @@ notify:
   min_level: warning                   # or critical
   delay_seconds: 120                   # an alert must last this long (one failed poll is not a message)
   include_security: false              # true also sends UniFi Protect alerts (alarm, sirens, sensors)
+  updates: true                        # one message when new updates appear (see below)
 ```
 
 Then `docker compose up -d`, open **Alerts** and press **Send test**.
@@ -306,6 +339,7 @@ Then `docker compose up -d`, open **Alerts** and press **Send test**.
 - A message when an alert has lasted `delay_seconds`, again only if it gets worse (warning → critical), and a "resolved" message when it clears. More than 5 at once arrive as one summary.
 - With notifications on, Labsight keeps checking in the background even when no browser has it open.
 - Messages hold the alert text only (names, never addresses or tokens). They do leave your network: on the public ntfy.sh server anyone who knows the topic can read them, so use a long random topic and an access token, or run your own ntfy server. Protect alerts stay out unless `include_security: true`, because they tell someone when the house is empty or unprotected.
+- **Update notifications** (`updates: true`): one message when something new appears on the Updates page (Proxmox and PBS packages, UniFi firmware, Portainer, Docker images, Home Assistant, Dependabot pull requests), listing what's new and how many are pending in total. What's already pending when you turn it on is recorded silently, and what has been announced is remembered across restarts (`updates-seen.json` in `dash_data`), so you hear about each update once. An update that disappears for over a week and comes back is announced again.
 - **Acknowledge** an alert to hide it until it changes (another level) or clears. **Silence** it for 1 hour to 1 week. Both stop notifications and move the alert to "Acknowledged and silenced". The state is kept in `alerts.json` in the `dash_data` volume. labsight-mcp sees silenced alerts marked as such.
 
 ## MCP
@@ -387,7 +421,7 @@ Without that line Compose would start a new `labsight` project with empty volume
 
 ## Backup
 
-Back up `.env`, `config/`, `notes/` and the `caddy_data` volume:
+Back up `.env`, `config/`, `notes/`, the `caddy_data` volume and the `dash_data` volume (2FA, passkeys, layout, alert state):
 ```bash
 docker run --rm -v labsight_caddy_data:/d -v "$PWD":/b alpine tar czf /b/caddy_data.tgz -C /d .
 ```

@@ -1,5 +1,6 @@
 import { icon, hasIcon } from "./icons.js";
 import { signOutReason, startIdleWatch } from "./idle.js";
+import { cancelled, createPasskey, passkeysSupported } from "./webauthn.js";
 
 /* ============================================================ helpers */
 const $ = (id) => document.getElementById(id);
@@ -232,6 +233,76 @@ async function toggleProfile() {
   document.addEventListener("pointerdown", profileOutside, true);
 }
 
+/* ============================================================ passkeys (inside the sign-in security window) */
+function deviceGuess() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return "Android phone";
+  if (/Macintosh/.test(ua)) return "Mac";
+  if (/Windows/.test(ua)) return "Windows PC";
+  return "Passkey";
+}
+
+async function passkeySection(tf, refresh) {
+  const box = h("div", { class: "sec-section" }, h("h4", { text: "Passkeys" }));
+  let st;
+  try { st = await fetch("/api/passkeys", { credentials: "same-origin" }).then((r) => r.json()); } catch (e) { return box; }
+  box.append(h("p", { class: "tiny muted", text: "Sign in with Face ID, Touch ID, Windows Hello or a password manager instead of typing the password and code. The password, 2FA and recovery codes keep working as a fallback." }));
+  if (!st.available) {
+    box.append(h("p", { class: "tiny", text: "Passkeys need a host name, not an IP address. Set DASH_NAME (for example labsight.home.arpa) in .env, point that name at Labsight in your DNS, and restart." }));
+    return box;
+  }
+  const e = h("div", { class: "form-error", role: "alert" });
+  const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Your Labsight password" });
+  if (st.keys.length) {
+    const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "never");
+    box.append(h("ul", { class: "pk-list" }, st.keys.map((k) => {
+      const rm = h("button", { type: "button", class: "btn small ghost danger", text: "Remove" });
+      rm.addEventListener("click", async () => {
+        e.textContent = "";
+        if (!pw.value) { e.textContent = "Type your password below first."; pw.focus(); return; }
+        rm.disabled = true;
+        try { await secPost(`/api/passkeys/${encodeURIComponent(k.id)}/remove`, { password: pw.value }); await refresh(); }
+        catch (x) { e.textContent = x.message; } finally { rm.disabled = false; }
+      });
+      return h("li", {}, icon("passkey"), h("div", { class: "grow" }, h("b", { text: k.name }),
+        h("small", { text: `Added ${when(k.created)} · last used ${when(k.last_used)}${k.synced ? " · synced" : ""}` })), rm);
+    })));
+  } else {
+    box.append(h("p", { class: "tiny", text: "No passkeys yet." }));
+  }
+  if (location.hostname !== st.rp_id) {
+    const url = `https://${st.rp_id}${location.port ? `:${location.port}` : ""}/`;
+    box.append(h("p", { class: "tiny" }, "To add one, open Labsight at ", h("a", { href: url, text: st.rp_id }), " (passkeys belong to the name, not the IP)."));
+    if (st.keys.length) box.append(pw, e);
+    return box;
+  }
+  if (!passkeysSupported()) {
+    box.append(h("p", { class: "tiny", text: "This browser can't create passkeys." }));
+    if (st.keys.length) box.append(pw, e);
+    return box;
+  }
+  const name = h("input", { type: "text", maxlength: "40", value: deviceGuess(), placeholder: "Name, e.g. iPhone" });
+  const code = tf.enabled ? h("input", { type: "text", inputmode: "text", autocomplete: "one-time-code", maxlength: "16", placeholder: "6-digit code or a recovery code" }) : null;
+  const add = h("button", { type: "button", class: "btn small" }, icon("passkey"), " Add a passkey");
+  add.addEventListener("click", async () => {
+    e.textContent = ""; add.disabled = true;
+    try {
+      const s = await secPost("/api/passkeys/register/start", { password: pw.value, code: code ? code.value : "" });
+      const credential = await createPasskey(s.options);
+      await secPost("/api/passkeys/register/finish", { credential, name: name.value });
+      await refresh();
+    } catch (x) {
+      e.textContent = cancelled(x) ? "Cancelled." : (x.name === "InvalidStateError" ? "This device already has a Labsight passkey." : x.message);
+    } finally { add.disabled = false; }
+  });
+  box.append(...[h("label", { text: "Name for this passkey" }), name,
+    h("label", { text: tf.enabled ? "Confirm with your password and a code" : "Confirm with your password" }), pw, code, e,
+    h("div", { class: "row-actions" }, add)].filter(Boolean));
+  return box;
+}
+
 /* ============================================================ sign-in security (2FA + recovery codes) */
 function closeSecurity() {
   document.querySelector(".sec-modal")?.remove();
@@ -241,10 +312,9 @@ function securityKeys(e) { if (e.key === "Escape") closeSecurity(); }
 
 async function secPost(url, body) {
   const r = await fetch(url, { method: "POST", credentials: "same-origin", headers: jsonHeaders, body: JSON.stringify(body) });
-  if (r.status === 401 && url !== "/api/2fa/recovery" && url !== "/api/2fa/disable" && url !== "/api/2fa/start") {
-    location.replace(`/login?reason=${signOutReason()}`);
-  }
   const data = await r.json().catch(() => ({}));
+  // 401 "not authenticated" = the session ended; other 401s are a wrong password or code.
+  if (r.status === 401 && data.detail === "not authenticated") location.replace(`/login?reason=${signOutReason()}`);
   if (!r.ok) throw new Error(data.detail || "Something went wrong.");
   return data;
 }
@@ -301,7 +371,8 @@ async function openSecurity() {
       p.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go.click(); });
       body.append(
         h("p", { text: "Two-factor sign-in (2FA) asks for a 6-digit code from an authenticator app (1Password, Google Authenticator, Microsoft Authenticator, Authy…) after your password. You also get 10 recovery codes for when your phone isn't to hand." }),
-        h("label", { text: "Confirm your password to start" }), p, e, h("div", { class: "row-actions" }, go));
+        h("label", { text: "Confirm your password to start" }), p, e, h("div", { class: "row-actions" }, go),
+        await passkeySection(st, show));
       p.focus();
       return;
     }
@@ -330,7 +401,8 @@ async function openSecurity() {
     });
     body.append(...items,
       h("p", { class: "tiny muted", text: "Changes need your password and a current code (or a recovery code)." }),
-      p, c, e, h("div", { class: "row-actions" }, regen, st.source === "env" ? null : off));
+      p, c, e, h("div", { class: "row-actions" }, regen, st.source === "env" ? null : off),
+      await passkeySection(st, show));
   }
 
   function setupStep(s) {

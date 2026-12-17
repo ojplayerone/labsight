@@ -33,6 +33,7 @@ services:
       - "8443:8443"                     # HTTPS only, no plain-HTTP port at all
     environment:
       DASH_HOST: ${DASH_HOST:?set DASH_HOST in .env}
+      DASH_NAME: ${DASH_NAME:-localhost}     # optional local name, e.g. labsight.home.arpa (passkeys)
       DASH_ALLOWED_NETS: ${DASH_ALLOWED_NETS:-private_ranges}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
