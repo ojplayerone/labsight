@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-17
+### Added
+- **Separate idle limit for the installed app:** `DASH_APP_IDLE_MINUTES` (default 15) applies when you sign in from the home-screen app, with a password or a passkey; browsers keep `DASH_IDLE_MINUTES`. It can only shorten the limit, so claiming to be the app never keeps a session alive longer.
+
 ## [1.17.0] - 2026-12-17
 ### Added
 - **Passkey sign-in** (Face ID, Touch ID, Windows Hello, 1Password, security keys). Add, list and remove passkeys in **Profile → Manage**; the login page gets **Sign in with a passkey**. User verification is required, challenges work once, and only public keys are stored (`/data/passkeys.json`). Adding needs the password plus a 2FA code when 2FA is on; removing needs the password. Both send a security notification. Password, 2FA and recovery codes stay as the fallback.
@@ -270,7 +274,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.0...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.1...HEAD
+[1.17.1]: https://github.com/ojplayerone/labsight/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/ojplayerone/labsight/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/ojplayerone/labsight/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/ojplayerone/labsight/compare/v1.15.0...v1.16.0

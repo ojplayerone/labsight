@@ -35,6 +35,7 @@ class Session:
     user: str
     expires: float
     last_active: float
+    app: bool = False      # signed in from the installed app (home screen)
 
 
 _sessions: dict[str, Session] = {}
@@ -53,12 +54,20 @@ def _prune(now: float) -> None:
         _sessions.pop(token, None)
 
 
-def idle_seconds() -> int:
-    return int(settings.idle_minutes * 60)
+def idle_seconds(sess: Session | None = None) -> int:
+    """The idle limit for this session (0 = off). The installed app's limit only ever shortens it, so a
+    client that claims to be the app can't stay signed in longer than a browser."""
+    web = int(settings.idle_minutes * 60)
+    if sess is None or not sess.app:
+        return web
+    app = int(settings.app_idle_minutes * 60)
+    if not app:
+        return web
+    return min(web, app) if web else app
 
 
 def _ended(sess: Session, now: float) -> bool:
-    idle = idle_seconds()
+    idle = idle_seconds(sess)
     return sess.expires < now or (idle > 0 and now - sess.last_active > idle)
 
 
@@ -109,11 +118,11 @@ def check_credentials(username: str, password: str, otp: str, ip: str) -> tuple[
     return ok, used_recovery
 
 
-def create_session(user: str) -> str:
+def create_session(user: str, app: bool = False) -> str:
     now = time.time()
     _prune(now)
     token = secrets.token_urlsafe(32)
-    _sessions[token] = Session(user=user, expires=now + settings.session_hours * 3600, last_active=now)
+    _sessions[token] = Session(user=user, expires=now + settings.session_hours * 3600, last_active=now, app=app)
     return token
 
 
@@ -139,7 +148,7 @@ def touch(token: str | None) -> Session | None:
 
 def session_info(sess: Session) -> dict:
     now = time.time()
-    idle = idle_seconds()
+    idle = idle_seconds(sess)
     return {
         "idle_seconds": idle,
         "idle_remaining": max(0, int(idle - (now - sess.last_active))) if idle else None,

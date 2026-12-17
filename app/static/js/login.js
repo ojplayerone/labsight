@@ -2,6 +2,8 @@ import { icon } from "./icons.js";
 import { cancelled, getPasskey, passkeysSupported } from "./webauthn.js";
 
 const $ = (id) => document.getElementById(id);
+// Running from the home screen (installed app): the server gives it its own, shorter idle limit.
+const asApp = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 function setThemeIcon() {
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -73,7 +75,7 @@ $("login-form").addEventListener("submit", async (ev) => {
     const r = await fetch("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Requested-With": "homelab-dashboard" },
-      body: JSON.stringify({ username: $("username").value, password: $("password").value, otp: $("otp").value }),
+      body: JSON.stringify({ username: $("username").value, password: $("password").value, otp: $("otp").value, app: asApp }),
       credentials: "same-origin",
     });
     if (r.ok) { location.replace("/"); return; }
@@ -103,7 +105,7 @@ $("passkey-btn").addEventListener("click", async () => {
     const s = await start.json().catch(() => ({}));
     if (!start.ok) { $("error").textContent = s.detail || "Passkey sign-in isn't available."; return; }
     const credential = await getPasskey(s.options);
-    const r = await post("/api/passkey/login/finish", { id: s.id, credential });
+    const r = await post("/api/passkey/login/finish", { id: s.id, credential, app: asApp });
     if (r.ok) { location.replace("/"); return; }
     const body = await r.json().catch(() => ({}));
     $("error").textContent = body.detail || "Passkey sign-in failed.";

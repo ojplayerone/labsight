@@ -32,6 +32,9 @@ class Settings:
     session_hours: float = field(default_factory=lambda: float(os.environ.get("DASH_SESSION_HOURS", "12")))
     # Sign out after this many minutes without mouse/keyboard/touch activity (0 = off).
     idle_minutes: float = field(default_factory=lambda: max(0.0, float(os.environ.get("DASH_IDLE_MINUTES", "15"))))
+    # Idle limit for Labsight installed as an app (home screen). Can only be shorter than DASH_IDLE_MINUTES.
+    app_idle_minutes: float = field(
+        default_factory=lambda: max(0.0, float(os.environ.get("DASH_APP_IDLE_MINUTES", "15"))))
     cookie_secure: bool = field(default_factory=lambda: _env_bool("DASH_COOKIE_SECURE", True))
     # Local host name (e.g. labsight.home.arpa). Needed for passkeys, which can't use an IP address.
     host_name: str = field(default_factory=lambda: os.environ.get("DASH_NAME", "").strip().lower())

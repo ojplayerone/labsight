@@ -32,7 +32,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.17.0"
+VERSION = "1.17.1"
 
 problems = settings.validate()
 if problems:
@@ -96,6 +96,7 @@ class LoginBody(BaseModel):
     username: str
     password: str
     otp: str = ""
+    app: bool = False      # the page runs as an installed app (shorter idle limit)
 
 
 def _client_ip(request: Request) -> str:
@@ -114,8 +115,8 @@ async def login(body: LoginBody, request: Request) -> Response:
         log.warning("failed login from %s", ip)
         await asyncio.sleep(0.6)
         return JSONResponse({"detail": "Invalid credentials."}, status_code=401)
-    log.info("login from %s", ip)
-    resp = _signed_in()
+    log.info("login from %s%s", ip, " (app)" if body.app else "")
+    resp = _signed_in(body.app)
     if used_recovery:
         left = len(auth.factor.recovery)
         log.warning("login from %s used a recovery code (%d left)", ip, left)
@@ -126,8 +127,8 @@ async def login(body: LoginBody, request: Request) -> Response:
     return resp
 
 
-def _signed_in() -> JSONResponse:
-    token = auth.create_session(settings.username)
+def _signed_in(app: bool = False) -> JSONResponse:
+    token = auth.create_session(settings.username, app=app)
     resp = JSONResponse({"ok": True})
     resp.set_cookie(auth.COOKIE_NAME, token, max_age=int(settings.session_hours * 3600), httponly=True,
                     secure=settings.cookie_secure, samesite="strict", path="/")
@@ -1073,6 +1074,7 @@ class PasskeyFinish(BaseModel):
 class PasskeyLogin(BaseModel):
     id: str = ""
     credential: dict
+    app: bool = False
 
 
 @app.get("/api/passkeys")
@@ -1139,8 +1141,8 @@ async def passkey_login_finish(body: PasskeyLogin, request: Request) -> Response
         await asyncio.sleep(0.6)
         return JSONResponse({"detail": "That passkey didn't work. Try again or use your password."}, status_code=401)
     auth._failures.pop(ip, None)
-    log.info("login from %s with passkey %s", ip, key.get("name"))
-    return _signed_in()
+    log.info("login from %s with passkey %s%s", ip, key.get("name"), " (app)" if body.app else "")
+    return _signed_in(body.app)
 
 
 # ---------------------------------------------------------------- profile (display name + logo colours)
