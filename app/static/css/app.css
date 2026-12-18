@@ -750,3 +750,25 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 .login-or::before, .login-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .btn.passkey { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
 .login-hint { font-size: 12px; color: var(--muted); text-align: center; margin: 2px 0 0; }
+
+/* ------------------------------------------------------------------ status items on small screens (1.17.3)
+   Alerts, Disks and Updates are full rows with a label and counter on desktop. Without room for the
+   label they become plain icons like the rest: coloured by their state, with a small count badge, and
+   the highlight box only for the page you're on. Fixed height so nothing can stretch them (the
+   installed iPhone app adds safe-area padding to the bar). */
+@media (max-width: 1000px) {
+  .nav a.nav-alerts .alert-count { display: grid; position: absolute; top: 1px; right: 1px; margin: 0; min-width: 16px; height: 16px;
+    padding: 0 4px; border-radius: 8px; font-size: 9.5px; line-height: 1; }
+  .nav a.nav-alerts .alert-ok { display: none; }
+  .nav a.nav-alerts, .nav a.nav-alerts.crit, .nav a.nav-alerts.warn, .nav a.nav-alerts.clear, .nav a.nav-updates.has {
+    background: transparent; border-color: transparent; box-shadow: none; }
+  .nav a.nav-alerts.active, .nav a.nav-alerts.crit.active, .nav a.nav-alerts.warn.active, .nav a.nav-updates.has.active {
+    background: var(--accent-soft); }
+  .nav a.nav-alerts.clear.active { color: var(--accent); }
+  .nav-alerts + .nav-alerts { margin-top: 0; }
+}
+@media (max-width: 720px) {
+  .sidebar { align-items: center; }
+  .nav { align-items: center; }
+  .nav a { flex: 0 0 auto; height: 40px; }
+}

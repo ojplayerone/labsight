@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-12-18
+### Fixed
+- **Phone menu bar**: Alerts, Disks and Updates now look like the other icons on small screens. They show their colour and a small count badge in the corner instead of a tall outlined box, and only the page you're on gets highlighted. The menu bar also keeps one fixed height, so it no longer stretches in the installed iPhone app. On desktop nothing changes.
+
 ## [1.17.2] - 2026-12-17
 ### Changed
 - **The home-screen app icon matches the look**: Auto gives the light (Aurora) icon in the light theme and the dark (Midnight) icon in the dark theme, and every logo colour in the profile has its own icon. The page points the phone at the matching icon, so adding Labsight to the home screen saves that one. Phones keep the icon they were added with: to change it, remove the icon and add it again (Profile shows the hint).
@@ -280,7 +284,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.2...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.3...HEAD
+[1.17.3]: https://github.com/ojplayerone/labsight/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/ojplayerone/labsight/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/ojplayerone/labsight/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/ojplayerone/labsight/compare/v1.16.1...v1.17.0
