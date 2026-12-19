@@ -1,9 +1,9 @@
-fastapi==0.166.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
 httpx==0.29.0
 argon2-cffi==25.1.0
-pyotp==2.12.4
-markdown-it-py==4.3.0
-PyYAML==6.0.4
-qrcode==8.2
+pyotp==2.12.5
+markdown-it-py==4.4.0
+PyYAML==6.0.5
+qrcode==8.3
 webauthn==3.0.1
