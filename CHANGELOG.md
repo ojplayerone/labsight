@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.4] - 2026-12-19
+### Changed
+- **Dependencies updated** (Dependabot #15): FastAPI 0.168.1, uvicorn 0.58.0, pyotp 2.12.5, markdown-it-py 4.4.0, PyYAML 6.0.5, qrcode 8.3; ruff 0.17.7 (dev only). No feature changes and no new settings.
+
 ## [1.17.3] - 2026-12-18
 ### Fixed
 - **Phone menu bar**: Alerts, Disks and Updates now look like the other icons on small screens. They show their colour and a small count badge in the corner instead of a tall outlined box, and only the page you're on gets highlighted. The menu bar also keeps one fixed height, so it no longer stretches in the installed iPhone app. On desktop nothing changes.
@@ -284,7 +288,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.3...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.4...HEAD
+[1.17.4]: https://github.com/ojplayerone/labsight/compare/v1.17.3...v1.17.4
 [1.17.3]: https://github.com/ojplayerone/labsight/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/ojplayerone/labsight/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/ojplayerone/labsight/compare/v1.17.0...v1.17.1
