@@ -2050,7 +2050,12 @@ VIEW_FN.mcp = () => {
   const mc = src("mcp");
   if (!mc) return [b];
   const af = mc.auth_failures || {};
-  const days = Object.entries(mc.per_day || {}).slice(-14);
+  // labsight-mcp only reports days with calls: show all 14 UTC days, zero days included
+  const perDay = mc.per_day || {};
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10);
+    return [d, perDay[d] || 0];
+  });
   const maxDay = Math.max(1, ...days.map(([, n]) => n));
   const tools = Object.entries(mc.per_tool || {});
   const maxTool = Math.max(1, ...tools.map(([, n]) => n));
@@ -2064,9 +2069,9 @@ VIEW_FN.mcp = () => {
       kpi({ ico: "alert", tone: mc.errors_total ? "warn" : "ok", label: "Failed calls", value: `${mc.errors_total}`, foot: "tool errors since start" }),
       kpi({ ico: "lock", tone: af.last_hour ? "crit" : af.last_24h ? "warn" : "ok", label: "Failed logins", value: `${af.last_24h || 0}`, unit: "/ 24 h",
         foot: af.last_at ? `last ${ago(af.last_at)} · ${af.total} since start` : "none since start" })),
-    h("div", { class: "grid g-2" },
+    h("div", { class: "grid g-2 section" },
       h("div", { class: "card" }, h("div", { class: "card-title" }, icon("chart"), "Calls per day", h("span", { class: "sub right", text: "last 14 days (UTC)" })),
-        days.length ? h("div", { class: "mcp-days" }, days.map(([d, n]) => h("div", { class: "mcp-day", title: `${d}: ${n}` },
+        mc.calls_total ? h("div", { class: "mcp-days" }, days.map(([d, n]) => h("div", { class: "mcp-day", title: `${d}: ${n}` },
           h("span", { class: "mcp-n", text: n ? `${n}` : "" }),
           h("div", { class: "mcp-col", style: { height: `${Math.max(2, Math.round((n / maxDay) * 100))}%` } }),
           h("span", { class: "mcp-d", text: d.slice(8) }))))
