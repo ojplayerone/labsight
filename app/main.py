@@ -26,13 +26,14 @@ from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
 from .passkeys import Passkeys
+from .redact import redact
 from .second_factor import SecondFactor, qr_svg
 
 log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.17.5"
+VERSION = "1.18.0"
 
 problems = settings.validate()
 if problems:
@@ -57,6 +58,7 @@ app = FastAPI(title="Labsight", docs_url=None, redoc_url=None, openapi_url=None,
 # ---------------------------------------------------------------- security headers
 PUSH_PATH = "/api/push/homeassistant"
 API_PATH = "/api/v1/summary"   # read-only machine API, own bearer token (see app/summary.py)
+API_PATHS = (API_PATH, "/api/v1/task-log", "/api/v1/network-events")   # all GET-only, same token
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -66,7 +68,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 @app.middleware("http")
 async def headers_and_auth(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     path = request.url.path
-    push = path in (PUSH_PATH, API_PATH)  # authenticated by their own bearer secrets, not by a session
+    push = path == PUSH_PATH or path in API_PATHS  # authenticated by their own bearer secrets, not by a session
     public = push or path in ("/login", "/api/login", "/api/login-info", "/healthz", "/manifest.webmanifest",
                               "/api/passkey/login/start", "/api/passkey/login/finish") or path.startswith("/static/")
     if not public and not auth.get_session(request.cookies.get(auth.COOKIE_NAME)):
@@ -1179,10 +1181,8 @@ class ProfileBody(BaseModel):
 API_TOKEN = os.environ.get("DASH_API_TOKEN", "").strip()
 
 
-@app.get(API_PATH)
-async def api_summary(request: Request) -> Response:
-    """Curated, read-only lab summary for labsight-mcp and other machine clients.
-    Off (404) unless DASH_API_TOKEN is set. Optional source-IP allowlist: config.yaml api.from."""
+async def _api_refused(request: Request) -> Response | None:
+    """Shared gate for the machine API: off without a token, IP allowlist, constant-time bearer check."""
     cfg = lab.get("api") or {}
     if len(API_TOKEN) < 32:
         return JSONResponse({"detail": "not found"}, status_code=404)
@@ -1195,6 +1195,16 @@ async def api_summary(request: Request) -> Response:
         log.warning("API request with a wrong token from %s", ip)
         await asyncio.sleep(0.5)
         return JSONResponse({"detail": "invalid token"}, status_code=401)
+    return None
+
+
+@app.get(API_PATH)
+async def api_summary(request: Request) -> Response:
+    """Curated, read-only lab summary for labsight-mcp and other machine clients.
+    Off (404) unless DASH_API_TOKEN is set. Optional source-IP allowlist: config.yaml api.from."""
+    cfg = lab.get("api") or {}
+    if refused := await _api_refused(request):
+        return refused
     await _refresh(False)
     open_, silenced = alert_state.split(_alerts(), _ready())
     return JSONResponse(summary.build(
@@ -1202,6 +1212,61 @@ async def api_summary(request: Request) -> Response:
         site=lab.get("site_name") or ("Demo Lab" if settings.demo else "Home Lab"),
         version=VERSION, include_security=bool(cfg.get("include_security", False)),
     ))
+
+
+@app.get("/api/v1/task-log")
+async def api_task_log(request: Request, upid: str = "", lines: int = 150) -> Response:
+    """The status and last lines of one Proxmox task, by UPID (from recent_tasks in the summary).
+    Read-only, same token and gate as the summary. Addresses are removed from every line."""
+    if refused := await _api_refused(request):
+        return refused
+    lines = max(10, min(int(lines), 300))
+    if not proxmox.UPID_RE.match(upid):
+        return JSONResponse({"detail": "not a valid task id (UPID)"}, status_code=400)
+    try:
+        if settings.demo:
+            data = demo.task_log(upid)
+        else:
+            if not lab.get("proxmox"):
+                return JSONResponse({"detail": "Proxmox is not configured"}, status_code=404)
+            known = {n.get("name") for n in ((_cache.get("proxmox") or {}).get("data") or {}).get("nodes", [])}
+            data = await proxmox.fetch_task_log(lab["proxmox"], upid, known, lines)
+    except ConnectorError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400 if "task id" in str(exc) else 502)
+    data["lines"] = [redact(x, 300) for x in data.get("lines", [])][-lines:]
+    data["status"] = redact(data.get("status"), 200)
+    return JSONResponse(data)
+
+
+@app.get("/api/v1/network-events")
+async def api_network_events(request: Request, hours: float = 24, match: str = "", limit: int = 200) -> Response:
+    """UniFi Network events (client connects/disconnects/roams, wired links, admin access) by name,
+    newest first. Off unless config.yaml api.network_events is true: Wi-Fi events also show when
+    cameras or doorbells drop, which is physical-security information."""
+    if refused := await _api_refused(request):
+        return refused
+    if not (lab.get("api") or {}).get("network_events"):
+        return JSONResponse({"detail": "network events are off (config.yaml api.network_events: true)"},
+                            status_code=404)
+    hours = max(0.25, min(float(hours), 72.0))
+    limit = max(1, min(int(limit), 500))
+    try:
+        if settings.demo:
+            events = demo.network_events()
+        else:
+            if not lab.get("unifi"):
+                return JSONResponse({"detail": "UniFi is not configured"}, status_code=404)
+            events = await unifi.fetch_events(lab["unifi"], hours)
+    except ConnectorError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+    needle = match.strip().lower()[:80]
+    rows = []
+    for e in events:
+        e = {k: (redact(v, 300) if isinstance(v, str) else v) for k, v in e.items()}
+        if needle and needle not in " ".join(str(v) for v in e.values()).lower():
+            continue
+        rows.append(e)
+    return JSONResponse({"hours": hours, "match": needle or None, "total": len(rows), "events": rows[:limit]})
 
 
 @app.get("/api/profile")

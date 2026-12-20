@@ -14,6 +14,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from .redact import redact
+
 SECURITY_SOURCES = {"protect"}
 
 
@@ -72,6 +74,27 @@ def build(cache: dict, alerts: list[dict], updates: list[dict], *, site: str, ve
             "storage": [{"name": s.get("storage"), "node": s.get("node"),
                          "used_pct": _pct(s.get("disk"), s.get("maxdisk"))} for s in px.get("storage", [])],
             "replication_failing": [r.get("id") for r in px.get("replication", []) if r.get("fail_count")],
+            # Detail for diagnosis (1.18.0): HA manager state and rules, every replication job, recent tasks.
+            "ha": {**{k: (px.get("ha_manager") or {}).get(k) for k in ("quorum", "master", "fencing", "lrm", "rules")},
+                   "services": [{k: h.get(k) for k in ("sid", "state", "node", "request")} for h in px.get("ha", [])]},
+            "replication": [
+                {"id": r.get("id"), "guest": r.get("guest"), "target": r.get("target"),
+                 "last_sync_minutes_ago": round((now - r["last_sync"]) / 60) if r.get("last_sync") else None,
+                 "duration_s": round(r["duration"], 1) if isinstance(r.get("duration"), (int, float)) else None,
+                 "next_sync_in_minutes": round((r["next_sync"] - now) / 60)
+                 if isinstance(r.get("next_sync"), (int, float)) else None,
+                 "schedule": r.get("schedule"), "rate_mb_s": r.get("rate"),
+                 "fail_count": r.get("fail_count") or 0, "error": redact(r.get("error"), 200) or None}
+                for r in px.get("replication", [])],
+            "recent_tasks": [
+                {"upid": t.get("upid"), "type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
+                 "user": t.get("user"), "status": redact(t.get("status"), 120), "start": t.get("start"),
+                 "duration_s": (t["end"] - t["start"]) if t.get("end") and t.get("start") else None}
+                for t in px.get("recent_tasks", [])],
+            "failed_tasks": [
+                {"type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
+                 "status": redact(t.get("status"), 120), "time": t.get("time"), "cause": t.get("cause")}
+                for t in px.get("failed_tasks", [])],
         }
 
     sn = _data(cache, "snapshots")

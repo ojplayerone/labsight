@@ -62,8 +62,39 @@ def proxmox() -> dict:
         "nodes": nodes, "guests": g_out, "storage": storage,
         "ha": [{"sid": f"{'vm' if t == 'VM' else 'ct'}:{v}", "state": "started", "node": node, "status": "started"}
                for v, _, t, node, _, _ in guests],
+        "ha_manager": {
+            "quorum": "OK", "master": "pve2 (active)", "fencing": "armed",
+            "lrm": [{"node": f"pve{i}", "status": f"pve{i} (active)"} for i in (1, 2, 3)],
+            "rules": [{"rule": "docker-priority", "type": "node-affinity", "resources": "vm:100",
+                       "nodes": "pve1:3,pve2:2,pve3:1", "affinity": None, "strict": True, "disabled": False}],
+        },
         "replication": repl, "failed_tasks": [],
+        "recent_tasks": [
+            {"upid": f"UPID:pve{1 + k % 3}:0000{k:04X}:00A1B2C3:{int(now) - 3600 * k:08X}:{typ}:{vid}:root@pam:",
+             "type": typ, "id": vid, "node": f"pve{1 + k % 3}", "user": "root@pam",
+             "status": "OK", "start": int(now) - 3600 * k, "end": int(now) - 3600 * k + 90}
+            for k, (typ, vid) in enumerate([("vzdump", "100"), ("qmigrate", "400"), ("aptupdate", ""),
+                                             ("vzdump", "107"), ("vncshell", "")], start=1)
+        ],
     }
+
+
+def task_log(upid: str) -> dict:
+    """Sample task log for the machine API in demo mode."""
+    if not upid.startswith("UPID:"):
+        from .connectors.base import ConnectorError
+        raise ConnectorError("not a valid task id (UPID)")
+    lines = ["INFO: starting new backup job: vzdump 100 --storage backups --mode snapshot",
+             "INFO: Starting Backup of VM 100 (qemu)",
+             "INFO: backup mode: snapshot",
+             "INFO: creating Proxmox Backup Server archive 'vm/100/2026-12-20T01:00:02Z'",
+             "INFO: transferred 32.0 GiB in 95 seconds (344.9 MiB/s)",
+             "INFO: Finished Backup of VM 100 (00:01:38)",
+             "INFO: Backup job finished successfully",
+             "TASK OK"]
+    return {"node": upid.split(":")[1], "type": "vzdump", "id": "100", "user": "root@pam", "status": "stopped",
+            "exitstatus": "OK", "start": int(time.time()) - 3600, "lines_total": len(lines), "lines": lines,
+            "cause": None}
 
 
 def pbs() -> dict:
@@ -339,3 +370,23 @@ def mcp() -> dict:
 SOURCES = {"websites": websites, "proxmox": proxmox, "pbs": pbs, "portainer": portainer, "homeassistant": homeassistant,
            "unifi": unifi, "protect": protect, "github": github, "services": services, "mcp": mcp,
            "pve_updates": pve_updates, "portainer_updates": portainer_updates, "disks": disks, "unas": unas, "snapshots": snapshots}
+
+
+def network_events() -> list[dict]:
+    """Sample rendered UniFi events for the machine API in demo mode (newest first)."""
+    now = int(time.time())
+    rows = []
+    for k, (key, title, text, client) in enumerate([
+        ("CLIENT_DISCONNECTED_WIRELESS_2", "WiFi Client Disconnected",
+         "Front Doorbell disconnected from Cameras. Time Connected: 3h 2m. Last Connected To: AP Hall at -61 dBm.",
+         "Front Doorbell"),
+        ("CLIENT_CONNECTED_WIRELESS_2", "WiFi Client Connected",
+         "Front Doorbell connected to Cameras on AP Hall. IP: 192.0.2.15", "Front Doorbell"),
+        ("CLIENT_ROAMED_2", "WiFi Client Roamed", "Laptop roamed from AP Hall to AP Office.", "Laptop"),
+        ("CLIENT_DISCONNECTED_WIRED_2", "Wired Client Disconnected",
+         "pve2 disconnected from Servers on Core Switch Port 2.", "pve2"),
+    ]):
+        rows.append({"time": now - 300 * k, "key": key, "category": "CLIENT_DEVICES",
+                     "subcategory": "MONITORING_WIFI", "severity": "LOW", "title": title, "text": text,
+                     "client": client})
+    return rows

@@ -69,3 +69,67 @@ def test_session_cookie_not_needed_and_not_enough(client):
     client.post("/api/login", json={"username": "tester", "password": "test-password-123"},
                 headers={"X-Requested-With": "homelab-dashboard"})
     assert client.get("/api/v1/summary").status_code == 401
+
+
+# ---------------------------------------------------------------- 1.18.0 diagnostic detail
+def test_summary_has_diagnostic_detail(client):
+    c = client.get("/api/v1/summary", headers=AUTH).json()["compute"]
+    assert c["ha"]["quorum"] == "OK" and c["ha"]["lrm"] and c["ha"]["services"]
+    assert c["replication"] and "last_sync_minutes_ago" in c["replication"][0]
+    assert c["recent_tasks"] and c["recent_tasks"][0]["upid"].startswith("UPID:")
+
+
+def test_task_log_needs_the_token(client):
+    upid = client.get("/api/v1/summary", headers=AUTH).json()["compute"]["recent_tasks"][0]["upid"]
+    assert client.get("/api/v1/task-log", params={"upid": upid}).status_code == 401
+    r = client.get("/api/v1/task-log", params={"upid": upid}, headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["lines"] and body["exitstatus"] == "OK"
+
+
+def test_task_log_refused_when_api_off(monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    with TestClient(main.app) as c:
+        assert c.get("/api/v1/task-log", params={"upid": "UPID:x"}, headers=AUTH).status_code == 404
+
+
+def test_task_log_rejects_garbage(client):
+    for bad in ("../../etc", "UPID:../etc", "UPID:pve1:zz:0:0:vzdump:1:root@pam:"):
+        assert client.get("/api/v1/task-log", params={"upid": bad}, headers=AUTH).status_code == 400, bad
+
+
+def test_task_log_post_not_allowed(client):
+    assert client.post("/api/v1/task-log", headers=AUTH).status_code in (403, 405)
+
+
+def test_network_events_off_by_default(client):
+    assert client.get("/api/v1/network-events", headers=AUTH).status_code == 404
+
+
+def test_network_events_when_enabled(client, monkeypatch):
+    monkeypatch.setitem(main.lab, "api", {"network_events": True})
+    assert client.get("/api/v1/network-events").status_code == 401
+    body = client.get("/api/v1/network-events", headers=AUTH).json()
+    assert body["total"] >= 3
+    text = json.dumps(body)
+    assert "192.0.2.15" not in text and "<ip>" in text          # addresses masked
+    only = client.get("/api/v1/network-events", params={"match": "doorbell"}, headers=AUTH).json()
+    assert only["events"] and all("Doorbell" in e["text"] for e in only["events"])
+
+
+def test_render_event_uses_names_only():
+    from app.connectors.unifi import render_event
+    x = {"key": "CLIENT_CONNECTED_WIRELESS_2", "timestamp": 1797700000000, "category": "CLIENT_DEVICES",
+         "title_raw": "WiFi Client Connected",
+         "message_raw": "{CLIENT} connected to {WLAN} on {DEVICE}. IP: {IP}",
+         "parameters": {"CLIENT": {"name": "Garden Cam", "ip": "192.0.2.19", "hostname": "x"},
+                        "WLAN": {"id": "w", "name": "Cameras"},
+                        "DEVICE": {"name": "AP Hall", "ip": "192.0.2.6", "model": "AP1"},
+                        "IP": {"name": "192.0.2.19"},
+                        "NETWORK": {"name": "Security", "subnet": "192.0.2.0/24", "vlan_id": 2}}}
+    e = render_event(x)
+    assert e["text"] == "Garden Cam connected to Cameras on AP Hall. IP: <ip>"
+    assert e["time"] == 1797700000 and e["client"] == "Garden Cam" and e["wlan"] == "Cameras"
+    assert "192.0.2." not in json.dumps(e)

@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-20
+### Added
+- **Diagnostic detail in the machine API** (for labsight-mcp 0.6.0): the summary now carries the Proxmox HA manager (quorum, master, fencing, each node's LRM, every resource and the HA rules), every replication job (minutes since the last sync, duration, next run, schedule, rate, fail count, last error) and the tasks of the last 24 hours with their UPID.
+- `GET /api/v1/task-log`: the status and last lines of one Proxmox task by UPID (validated; the node must be one Labsight knows). Same token, IP allowlist and Caddy block as the summary.
+- `GET /api/v1/network-events`: the UniFi Network system log (client connects, drops and roams with SSID, access point and signal; wired port changes; admin access), rendered from names only. **Off unless `api.network_events: true`**, because Wi-Fi drops include cameras and doorbells.
+
+### Security
+- Free text from other systems (task logs, events, replication errors, task status) has IP addresses, MAC addresses and URLs replaced before it leaves the API (`app/redact.py`).
+
 ## [1.17.5] - 2026-12-19
 ### Fixed
 - **MCP page layout**: the tiles and the chart row no longer touch, and **Calls per day** always shows all 14 days (days without calls as flat stubs). labsight-mcp only reports days that had calls, so a fresh server showed a single bar squeezed into the left of the chart.
@@ -292,7 +301,8 @@ Tested on a real lab: 3-node Proxmox VE cluster, PBS, two Portainer CE instances
 - Demo mode with generic sample data.
 - Dependabot for pip, Docker and GitHub Actions; CI with lint, tests and Docker build.
 
-[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.17.5...HEAD
+[Unreleased]: https://github.com/ojplayerone/labsight/compare/v1.18.0...HEAD
+[1.18.0]: https://github.com/ojplayerone/labsight/compare/v1.17.5...v1.18.0
 [1.17.5]: https://github.com/ojplayerone/labsight/compare/v1.17.4...v1.17.5
 [1.17.4]: https://github.com/ojplayerone/labsight/compare/v1.17.3...v1.17.4
 [1.17.3]: https://github.com/ojplayerone/labsight/compare/v1.17.2...v1.17.3

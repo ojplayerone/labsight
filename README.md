@@ -303,6 +303,13 @@ What it returns: cluster and node health, guests, storage use, failing replicati
 
 What it never returns: IP or MAC addresses, client lists, internal URLs, notes, tokens, camera snapshots. **UniFi Protect** (alarm state, sirens, sensors, cameras) is excluded unless `api.include_security: true`, because it tells an outsider when the house is empty or unprotected.
 
+**Diagnostic detail (1.18.0).** The summary also carries the HA manager (quorum, master, fencing, LRMs, resources, rules), every replication job with its timing and last error, and the Proxmox tasks of the last 24 hours. Two more read-only endpoints use the same token and gate:
+
+- `GET /api/v1/task-log?upid=…&lines=150`: status and last lines of one Proxmox task. The UPID is validated strictly and must name a known node.
+- `GET /api/v1/network-events?hours=24&match=…&limit=200`: the UniFi Network system log (UniFi Network 9+; client connects, drops and roams, wired port changes, admin access), rendered from names only. **Off unless `api.network_events: true`**: Wi-Fi drops include cameras and doorbells.
+
+Free text from other systems (task logs, events, replication errors) has IP addresses, MAC addresses and URLs replaced before it leaves Labsight.
+
 Caddy answers 404 for `/api/v1/*`, so only containers on the Labsight Docker network can call it, and `api.from` can narrow that to one subnet.
 
 ## Alert limits (thresholds)

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 
-from .base import client, get_json, require
+from .base import ConnectorError, client, get_json, require
 
 # Known causes in a failed task's log -> a short, human explanation for the alert.
 CAUSES = (
@@ -66,6 +67,11 @@ async def fetch(cfg: dict) -> dict:
 
         repl_lists = await asyncio.gather(*(node_repl(n) for n in nodes_online))
 
+        try:  # HA rules (PVE 9; PVE 8 has groups instead and answers an error here)
+            ha_rules = (await get_json(c, "/api2/json/cluster/ha/rules")).get("data", [])
+        except Exception:  # noqa: BLE001  optional detail
+            ha_rules = []
+
         day_ago = time.time() - 86400
         failed = [t for t in tasks
                   if t.get("endtime") and t.get("status") not in (None, "OK") and t.get("starttime", 0) > day_ago
@@ -117,9 +123,19 @@ async def fetch(cfg: dict) -> dict:
             })
 
     ha_services = [
-        {"sid": h.get("sid"), "state": h.get("state"), "node": h.get("node"), "status": h.get("status")}
+        {"sid": h.get("sid"), "state": h.get("state"), "node": h.get("node"), "status": h.get("status"),
+         "request": h.get("request_state")}
         for h in ha if h.get("type") == "service"
     ]
+    ha_manager = {
+        "quorum": next((h.get("status") for h in ha if h.get("type") == "quorum"), None),
+        "master": next((h.get("status") for h in ha if h.get("type") == "master"), None),
+        "lrm": [{"node": h.get("node"), "status": h.get("status")} for h in ha if h.get("type") == "lrm"],
+        "fencing": next((h.get("status") for h in ha if h.get("type") == "fencing"), None),
+        "rules": [{"rule": r.get("rule"), "type": r.get("type"), "resources": r.get("resources"),
+                   "nodes": r.get("nodes"), "affinity": r.get("affinity"), "strict": bool(r.get("strict")),
+                   "disabled": bool(r.get("disable"))} for r in ha_rules],
+    }
     replication = []
     for lst in repl_lists:
         for j in lst:
@@ -127,6 +143,8 @@ async def fetch(cfg: dict) -> dict:
                 "id": j.get("id"), "guest": j.get("guest"), "target": j.get("target"),
                 "last_sync": j.get("last_sync", 0), "fail_count": j.get("fail_count", 0),
                 "error": (j.get("error") or "")[:200],
+                "duration": j.get("duration"), "next_sync": j.get("next_sync"),
+                "schedule": j.get("schedule"), "rate": j.get("rate"),
             })
     failed_tasks = [
         {"type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
@@ -141,8 +159,15 @@ async def fetch(cfg: dict) -> dict:
         "cluster": {"name": cluster.get("name"), "quorate": bool(cluster.get("quorate")),
                     "nodes": cluster.get("nodes"), "version": cluster.get("version")},
         "nodes": nodes, "guests": [g for g in guests if not g["template"]],
-        "storage": storage, "ha": ha_services, "replication": replication,
+        "storage": storage, "ha": ha_services, "ha_manager": ha_manager, "replication": replication,
         "failed_tasks": failed_tasks,
+        "recent_tasks": [
+            {"upid": t.get("upid"), "type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
+             "user": t.get("user"), "status": (t.get("status") or "running")[:120],
+             "start": t.get("starttime"), "end": t.get("endtime")}
+            for t in sorted(tasks, key=lambda x: x.get("starttime", 0), reverse=True)
+            if t.get("starttime", 0) > day_ago and t.get("upid")
+        ][:60],
     }
 
 
@@ -276,3 +301,33 @@ async def fetch_snapshots(cfg: dict) -> dict:
     out = [s for lst in per for s in lst]
     out.sort(key=lambda s: (s.get("time") or 0))
     return {"snapshots": out, "guests": len(guests)}
+
+
+UPID_RE = re.compile(r"^UPID:([A-Za-z0-9][A-Za-z0-9-]{0,62}):[0-9A-Fa-f]{8}:[0-9A-Fa-f]{8}:[0-9A-Fa-f]{8}:"
+                     r"[A-Za-z0-9_-]{1,40}:[^:/\\\s]{0,64}:[A-Za-z0-9@!._-]{1,128}:$")
+
+
+async def fetch_task_log(cfg: dict, upid: str, known_nodes: set[str], lines: int = 300) -> dict:
+    """One task's status and the last lines of its log (read-only; same token as the rest).
+
+    The UPID is validated strictly and its node must be a cluster node Labsight already knows,
+    so the value from a machine client can't steer the request anywhere else."""
+    require(cfg, "url", "token")
+    m = UPID_RE.match(upid or "")
+    if not m:
+        raise ConnectorError("not a valid task id (UPID)")
+    node = m.group(1)
+    if node not in known_nodes:
+        raise ConnectorError("unknown node in task id")
+    headers = {"Authorization": f"PVEAPIToken={cfg['token']}"}
+    async with client(cfg["url"], headers, cfg.get("verify_tls", True)) as c:
+        status = (await get_json(c, f"/api2/json/nodes/{node}/tasks/{upid}/status")).get("data") or {}
+        total = None
+        log = await get_json(c, f"/api2/json/nodes/{node}/tasks/{upid}/log", start=0, limit=1)
+        total = log.get("total")
+        start = max(0, int(total or 0) - lines)
+        log = await get_json(c, f"/api2/json/nodes/{node}/tasks/{upid}/log", start=start, limit=lines)
+    rows = [str(x.get("t", "")) for x in log.get("data", [])]
+    return {"node": node, "type": status.get("type"), "id": status.get("id"), "user": status.get("user"),
+            "status": status.get("status"), "exitstatus": status.get("exitstatus"),
+            "start": status.get("starttime"), "lines_total": total, "lines": rows, "cause": explain(rows)}

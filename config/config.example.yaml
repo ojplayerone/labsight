@@ -95,6 +95,8 @@ websites:                                 # public sites you run (see README →
 api:                                      # optional read-only API for labsight-mcp (README → API)
   from: [172.16.0.0/12]                   # who may call it: the Docker network labsight-mcp is on
   include_security: false                 # true adds Protect alarm/sensors: think twice before exposing that
+  network_events: false                   # true opens /api/v1/network-events (UniFi client connects/drops/roams,
+                                          # by name, no addresses). Shows when Wi-Fi cameras drop: opt in knowingly
                                           # the token itself is DASH_API_TOKEN in .env
 
 mcp:                                      # optional: labsight-mcp audit counts (README → MCP)

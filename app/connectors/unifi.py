@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import time
+
+import httpx
 
 from .base import ConnectorError, client, get_json, require
 
@@ -192,3 +196,67 @@ async def fetch(cfg: dict) -> dict:
         "client_list": rows, "networks": net_rows, "wifi": wifi_rows,
         "ups": ups_from_stat((classic or {}).get("data") if isinstance(classic, dict) else None),
     }
+
+
+# ---------------------------------------------------------------- network events (1.18.0, machine API only)
+SYSLOG = "/proxy/network/v2/api/site/{site}/system-log/all"
+_ADDRESS_PARAMS = {"IP", "SUBNET", "MAC", "GATEWAY"}   # rendered as <ip>, never their values
+_PLACEHOLDER = re.compile(r"\{([A-Z0-9_]+)\}")
+
+
+def render_event(x: dict) -> dict:
+    """A UniFi system-log record reduced to names: placeholders become the parameter's display name.
+    Address parameters and any address left in a name are masked by the caller (redact)."""
+    params = x.get("parameters") if isinstance(x.get("parameters"), dict) else {}
+
+    def name(key: str) -> str:
+        if key in _ADDRESS_PARAMS:
+            return "<ip>"
+        p = params.get(key)
+        return str(p.get("name", "")) if isinstance(p, dict) else ""
+
+    text = _PLACEHOLDER.sub(lambda m: name(m.group(1)), str(x.get("message_raw") or ""))
+    title = _PLACEHOLDER.sub(lambda m: name(m.group(1)), str(x.get("title_raw") or ""))
+    ts = x.get("timestamp")
+    out = {"time": int(ts / 1000) if isinstance(ts, (int, float)) and ts > 1e11 else ts,
+           "key": x.get("key"), "category": x.get("category"), "subcategory": x.get("subcategory"),
+           "severity": x.get("severity"), "title": title, "text": text}
+    for field, key in (("client", "CLIENT"), ("device", "DEVICE"), ("wlan", "WLAN"), ("network", "NETWORK"),
+                       ("from_device", "DEVICE_FROM"), ("to_device", "DEVICE_TO"), ("port_device", "DEVICE_WITH_PORT")):
+        if name(key):
+            out[field] = name(key)
+    return out
+
+
+async def fetch_events(cfg: dict, hours: float, max_pages: int = 5, page_size: int = 200) -> list[dict]:
+    """Network events of the last `hours` from the console's system log (newest first), rendered by name."""
+    require(cfg, "url", "api_key")
+    site = str(cfg.get("site_ref") or "default")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", site):
+        raise ConnectorError("bad site name")
+    headers = {"X-API-KEY": cfg["api_key"], "Accept": "application/json", "Content-Type": "application/json"}
+    now = int(time.time() * 1000)
+    body = {"timestampFrom": now - int(hours * 3_600_000), "timestampTo": now, "pageSize": page_size}
+    out: list[dict] = []
+    async with client(cfg["url"], headers, cfg.get("verify_tls", True)) as c:
+        for page in range(max_pages):
+            try:
+                r = await c.post(SYSLOG.format(site=site), json={**body, "pageNumber": page})
+            except httpx.HTTPError as exc:
+                raise ConnectorError(f"{type(exc).__name__} reading the UniFi system log") from None
+            if r.status_code in (401, 403):
+                raise ConnectorError(f"HTTP {r.status_code} on the UniFi system log: check the API key")
+            if r.status_code != 200:
+                raise ConnectorError(f"HTTP {r.status_code} on the UniFi system log (UniFi Network 9+ needed)")
+            try:
+                data = r.json()
+            except ValueError:
+                raise ConnectorError("non-JSON answer from the UniFi system log") from None
+            rows = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                raise ConnectorError("unexpected answer from the UniFi system log")
+            out += [render_event(x) for x in rows if isinstance(x, dict)]
+            if page + 1 >= int(data.get("total_page_count") or 0):
+                break
+    out.sort(key=lambda e: e.get("time") or 0, reverse=True)
+    return out
