@@ -473,4 +473,4 @@ CI runs lint, tests, a JavaScript syntax check, compose validation and a Docker 
 - [CHANGELOG.md](CHANGELOG.md): release history
 - [SECURITY.md](SECURITY.md): how to report a vulnerability
 - [LICENSE](LICENSE): MIT
-- [Third-party licenses](app/static/vendor/LICENSES.txt): Cytoscape.js and dagre (MIT), used by the Topology page
+- [Third-party licenses](app/static/vendor/LICENSES.txt): Cytoscape.js and dagre (MIT) and the JetBrains Mono font (OFL), used by the Topology page
