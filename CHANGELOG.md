@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-21
+### Added
+- **Topology says what it can't see.** Compute notes when Portainer counts more containers than its user has access to (the machine API gets a `hidden` count per Docker host). Network notes running guests that UniFi doesn't list as clients, which explains a node with fewer clients than guests.
+- Storage layer: the NAS shows its SSD cache drives.
+
+### Changed
+- A guest without a backup in PBS now says "not in PBS" instead of "none found": it may well be backed up by another job.
+
+### Fixed
+- `GET /api/v1/topology`: storage pools with the same name on every node now carry the node's name ("tank (node1)"), so replication links and guest disks can be told apart.
+- A storage could show two different percentages, because one was rounded twice.
+
 ## [1.23.0] - 2026-12-21
 ### Added
 - `GET /api/v1/topology?layer=network|compute|storage|power` on the read-only machine API, for labsight-mcp 0.7.0's `topology` tool: names, links, ports, speeds and states. No addresses; phones, cameras and other clients are only a count per switch or access point. Same token, allowlist and Caddy block as the other `/api/v1` endpoints.

@@ -44,7 +44,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.23.0"
+VERSION = "1.24.0"
 
 problems = settings.validate()
 if problems:
@@ -732,7 +732,7 @@ def _network_map() -> dict:
     uf = (_cache.get("unifi") or {}).get("data") or {}
     px = (_cache.get("proxmox") or {}).get("data") or {}
     ips = px.get("_node_ips") or {}
-    cfg = (lab.get("unifi") or {}).get("topology")
+    cfg, conf = (lab.get("unifi") or {}).get("topology"), px.get("_guests") or {}
     return topology.build(
         uf, uf.get("_topology") or {},
         pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
@@ -740,6 +740,8 @@ def _network_map() -> dict:
         hosts={topology.NAS: topology.host_of((lab.get("unas") or {}).get("url")),
                topology.BACKUP: topology.host_of((lab.get("pbs") or {}).get("url"))},
         endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
+        guests=[{"name": g.get("name"), "node": g.get("node"), "macs": (conf.get(g.get("vmid")) or {}).get("macs")}
+                for g in px.get("guests") or [] if g.get("status") == "running"],
         alerts=_alerts())
 
 

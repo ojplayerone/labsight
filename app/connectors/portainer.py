@@ -6,11 +6,22 @@ import asyncio
 from .base import ConnectorError, client, get_json, require
 
 
+def _hidden(ep: dict, visible: int) -> int:
+    """Containers in Portainer's own last snapshot that this user's access doesn't include (0 when unknown)."""
+    snaps = ep.get("Snapshots")
+    snap = snaps[0] if isinstance(snaps, list) and snaps and isinstance(snaps[0], dict) else {}
+    total = snap.get("ContainerCount")
+    if not isinstance(total, int):
+        parts = [snap.get("RunningContainerCount"), snap.get("StoppedContainerCount")]
+        total = sum(parts) if all(isinstance(p, int) for p in parts) else 0
+    return max(0, total - visible)
+
+
 async def _one(inst: dict) -> dict:
     require(inst, "url", "api_key")
     async with client(inst["url"], {"X-API-Key": inst["api_key"]}, inst.get("verify_tls", True)) as c:
         endpoints = await get_json(c, "/api/endpoints")
-        hosts = []
+        hosts, hidden = [], 0
         for ep in endpoints:
             eid = ep.get("Id")
             containers = []
@@ -25,12 +36,14 @@ async def _one(inst: dict) -> dict:
                         "stack": (ct.get("Labels") or {}).get("com.docker.compose.project"),
                         "ports": ports, "created": ct.get("Created", 0),
                     })
+                hidden += _hidden(ep, len(raw))
             except ConnectorError as exc:
                 ep_error = str(exc)
             containers.sort(key=lambda x: (x["stack"] or "~", x["name"]))
             hosts.append({"endpoint": ep.get("Name"), "up": ep.get("Status") == 1,
                           "containers": containers, "error": ep_error})
-    return {"name": inst.get("name") or inst["url"], "url": inst.get("link") or inst["url"], "hosts": hosts}
+    return {"name": inst.get("name") or inst["url"], "url": inst.get("link") or inst["url"], "hosts": hosts,
+            "hidden": hidden}
 
 
 async def fetch(instances: list[dict]) -> dict:

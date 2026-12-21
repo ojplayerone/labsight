@@ -9,10 +9,12 @@
 
 One self-hosted page for the whole lab: **Proxmox VE, Proxmox Backup Server, Portainer, UniFi Network & Protect, Home Assistant and GitHub**, plus service up/down checks and your own Markdown notes. Light and dark theme, three display sizes that fill any screen, sign-in with a passkey or a password plus optional 2FA, installable as an app on your phone, HTTPS only.
 
+![Topology: the network layer, with a blocked and a slow link](docs/screenshots/topology-network.png)
+
 | | |
 |---|---|
-| ![VMs](docs/screenshots/vms-light.png) | ![Protect](docs/screenshots/protect-dark.png) |
-| ![GitHub](docs/screenshots/github-light.png) | ![Containers](docs/screenshots/containers-dark.png) |
+| ![Topology: storage and replication](docs/screenshots/topology-storage.png) | ![VMs](docs/screenshots/vms-light.png) |
+| ![Protect](docs/screenshots/protect-dark.png) | ![Containers](docs/screenshots/containers-dark.png) |
 
 _Screenshots use the built-in demo data (`DASH_DEMO=true`)._
 
@@ -246,7 +248,7 @@ The device has to trust Caddy's local CA first (see above), or the browser won't
 |---|---|---|
 | Overview | Health summary, node gauges, services, alerts | all |
 | UniFi Network | Devices, clients, and a **Power** card for UniFi UPS units: battery, runtime, load, input/output voltage, self-test, safe-shutdown point and every outlet (battery-backed or surge-only). Alerts when the UPS is on battery (critical near the shutdown point), on a battery fault, above 80% load or when the monthly self-test is overdue. The Overview gets a UPS tile | UniFi Network API (same API key; the UPS data comes from the classic `stat/device` call) |
-| Topology | Four layers. **Network**: gateway, switches, access points and machines as a tree, with ports, speed and PoE; blocked (STP) and slow links stand out. **Compute**: cluster, nodes, VMs, CTs and Docker stacks with live meters. **Storage**: what lives on the NAS and on each node, and the replication between them. **Power**: UPS, outlets and PoE. Known link warnings can be hidden. Optional: `unifi.topology.endpoints`, `topology.nas_mounts`, `topology.power` | UniFi Network, Proxmox, Portainer, UNAS, PBS |
+| Topology | Four layers. **Network**: gateway, switches, access points and machines as a tree, with ports, speed and PoE; blocked (STP) and slow links stand out. **Compute**: cluster, nodes, VMs, CTs and Docker stacks with live meters. **Storage**: what lives on the NAS and on each node, and the replication between them. **Power**: UPS, outlets and PoE. Known link warnings can be hidden. A note under the map says what Labsight can't see, such as containers the Portainer user has no access to. Optional: `unifi.topology.endpoints`, `topology.nas_mounts`, `topology.power` | UniFi Network, Proxmox, Portainer, UNAS, PBS |
 | UniFi Protect | Cameras, sensors, lights, chimes, batteries | UniFi Protect API |
 | UniFi Drive | Pool health (RAID, cache, scrub) and every drive bay, plus share and datastore usage | UniFi Drive (same `unas:` data as the Disks page), Proxmox, PBS; falls back to the NAS status from UniFi Network |
 | Proxmox | Cluster, nodes, storage, replication | Proxmox VE |

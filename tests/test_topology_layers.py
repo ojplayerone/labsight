@@ -10,7 +10,7 @@ from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
 from app import auth, main, topology_layers
-from app.connectors import pbs, proxmox
+from app.connectors import pbs, portainer, proxmox
 
 GB = 1024 ** 3
 MAC = "02:00:00:00:09:01"
@@ -89,7 +89,7 @@ def test_compute_tree():
     assert (node(t, "box")["type"], node(t, "web")["type"]) == ("vm", "ct")
     box = node(t, "box")
     assert [info(box, k) for k in ("High availability", "Replicated to", "Last backup")] == ["started", "b", 500]
-    assert (info(node(t, "vault"), "Replicated to"), info(node(t, "vault"), "Last backup")) == ("nowhere", "none found")
+    assert (info(node(t, "vault"), "Replicated to"), info(node(t, "vault"), "Last backup")) == ("nowhere", "not in PBS")
     assert node(t, "a")["meters"] == {"CPU": 20, "MEM": 12}
     assert t["summary"] == "2 nodes · 3 guests" and not t["problems"]
 
@@ -223,7 +223,38 @@ def test_vm_memory_is_marked_as_with_cache():
     assert "mem_cache" not in node(t, "a")
 
 
+def test_nas_shows_its_cache_drives():
+    assert info(node(storage(), "Big NAS"), "SSD cache") == "1 SSD"
+    assert info(node(storage(nas={**UNAS, "disks": [{"cache": False}]}), "Big NAS"), "SSD cache") is None
+
+
+def test_percentages_are_rounded_once():
+    d = {**PBS_DATA, "datastores": [{"store": "main", "total": 10000, "used": 946, "error": None}]}
+    assert node(storage(pbs=d), "main")["model"] == "Datastore · 9%"
+
+
+def test_containers_portainer_hides_are_noted():
+    t = topology_layers.compute(px(), docker=[{**instance("box"), "hidden": 2}])
+    assert "2 more containers" in t["notes"][0]
+    assert not topology_layers.compute(px(), docker=[{**instance("box"), "hidden": 0}])["notes"]
+
+
 # ---------------------------------------------------------------- connector + app
+@pytest.mark.parametrize(("snapshots", "want"), [
+    ([{"ContainerCount": 4}], 3), ([{"RunningContainerCount": 2, "StoppedContainerCount": 1}], 2),
+    ([{"ContainerCount": 0}], 0), ([{}], 0), ([], 0), (None, 0), ("x", 0)])
+def test_portainer_counts_hidden_containers(monkeypatch, snapshots, want):
+    def answer(req):
+        if req.url.path == "/api/endpoints":
+            return httpx.Response(200, json=[{"Id": 1, "Name": "local", "Status": 1, "Snapshots": snapshots}])
+        return httpx.Response(200, json=[{"Names": ["/app"], "State": "running"}])
+
+    monkeypatch.setattr(portainer, "client", lambda url, headers=None, verify=True: httpx.AsyncClient(
+        base_url=url, transport=httpx.MockTransport(answer)))
+    d = asyncio.run(portainer.fetch([{"url": "https://docker.example", "api_key": "x"}]))["instances"][0]
+    assert d["hidden"] == want and len(d["hosts"][0]["containers"]) == 1
+
+
 def test_datastore_quota():
     raw = {"store": "main", "total": 9000 * 1000 ** 3, "used": 2000 * 1000 ** 3, "avail": 7000 * 1000 ** 3,
            "gc-status": {"disk-bytes": 450 * 1000 ** 3}}
