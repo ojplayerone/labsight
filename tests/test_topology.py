@@ -310,14 +310,21 @@ def _contrast(a: str, b: str) -> float:
     return (hi + .05) / (lo + .05)
 
 
-@pytest.mark.parametrize(("theme", "surface"), [("light", "#ffffff"), ("dark", "#111724")])
-def test_colours_are_readable(theme, surface):
-    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8").split("topology (1.19.0)")[1]
-    block = css.split(f'[data-theme="{theme}"] {{')[1].split("}")[0]
-    colours = dict(re.findall(r"--topo-([\w]+): (#[0-9a-f]{6})", block))
-    assert set(topology.TYPE_LABELS) <= set(colours)
+def test_colours_are_readable():
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8").split("topology (1.19.0")[1]
+    colours = dict(re.findall(r"--(topo-\w+|text|text-2|muted|ok|warn|crit): (#[0-9a-f]{6})", css))
+    bg = colours["topo-bg"]
     for t in topology.TYPE_LABELS:
-        assert _contrast(colours[t], "#ffffff") >= 3, t              # white icon on the fill
-        assert _contrast(colours[t], surface) >= 3, t
+        assert _contrast(colours[f"topo-{t}"], "#0a0e13") >= 4.5, t       # dark icon on the coloured tag
     for i in range(topology.VLAN_COLOURS):
-        assert _contrast(colours[f"v{i}"], surface) >= 3, i
+        assert _contrast(colours[f"topo-v{i}"], bg) >= 4.5, i
+    for text in ("text", "text-2", "muted", "ok", "warn", "crit"):
+        assert _contrast(colours[text], bg) >= 4.5, text
+    assert len({colours[f"topo-v{i}"] for i in range(topology.VLAN_COLOURS)}) == topology.VLAN_COLOURS
+
+
+def test_font_is_served_locally(client):
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    fonts = re.findall(r'url\("(/static/vendor/[^"]+woff2)"\)', css)
+    assert len(fonts) == 2 and all(client.get(f).status_code == 200 for f in fonts)
+    assert "SIL Open Font License" in (STATIC / "vendor" / "LICENSES.txt").read_text(encoding="utf-8")

@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-21
+### Changed
+- **Topology has a modern-retro look**: a terminal window with rack hardware in it, dark in both themes. Switches and gateways are drawn as faceplates with their real ports, lit green when up and red when blocked by spanning tree. Servers, access points, the NAS, the UPS and PCs have their own drawings.
+- Cables are terminal green; networks and device types keep their own colours in a retro palette. Problems are listed as `[WARN]` and `[FAIL]` lines.
+- JetBrains Mono (SIL Open Font License) is included and served by Labsight for this page.
+
 ## [1.19.1] - 2026-12-21
 ### Fixed
 - **Topology**: a NAS or PC whose two links have slightly different names in UniFi (spaces in one, dashes in the other) is now one machine with two cables instead of two machines.
