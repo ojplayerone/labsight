@@ -111,7 +111,8 @@ def pbs() -> dict:
     now = time.time()
     ids = [("vm", 100), ("vm", 200), ("vm", 400), ("ct", 103), ("ct", 104), ("ct", 106), ("ct", 107)]
     return {
-        "datastores": [{"store": "nas", "total": 500 * GB, "used": 118 * GB, "avail": 382 * GB, "error": None}],
+        "datastores": [{"store": "nas", "total": 500 * GB, "used": 118 * GB, "avail": 382 * GB, "error": None,
+                        "quota": "used"}],
         "backups": [{"store": "nas", "type": t, "id": str(i), "last": int(now - 3600 * random.uniform(6, 9)),
                      "count": 9, "comment": "", "owner": "backup@pbs!cluster"} for t, i in ids],
     }

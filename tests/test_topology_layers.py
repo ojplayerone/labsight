@@ -10,7 +10,7 @@ from conftest import PASSWORD
 from fastapi.testclient import TestClient
 
 from app import auth, main, topology_layers
-from app.connectors import proxmox
+from app.connectors import pbs, proxmox
 
 GB = 1024 ** 3
 MAC = "02:00:00:00:09:01"
@@ -217,7 +217,41 @@ def test_any_part_may_be_missing():
     assert topology_layers.compute({})["nodes"] == [] and topology_layers.storage({})["nodes"] == []
 
 
+def test_vm_memory_is_marked_as_with_cache():
+    t = topology_layers.compute(px())
+    assert node(t, "box")["mem_cache"] is True and node(t, "web")["mem_cache"] is False
+    assert "mem_cache" not in node(t, "a")
+
+
 # ---------------------------------------------------------------- connector + app
+def test_datastore_quota():
+    raw = {"store": "main", "total": 9000 * 1000 ** 3, "used": 2000 * 1000 ** 3, "avail": 7000 * 1000 ** 3,
+           "gc-status": {"disk-bytes": 450 * 1000 ** 3}}
+    plain = pbs.datastore(raw, None)
+    assert plain["used"] == raw["used"] and plain["quota"] is None
+    d = pbs.datastore(raw, 500)
+    assert (d["used"], d["total"], d["avail"], d["quota"]) == (450 * 1000 ** 3, 500 * 1000 ** 3, 50 * 1000 ** 3, "used")
+    assert pbs.datastore({**raw, "avail": 1000}, 500)["avail"] == 1000        # the pool itself is nearly full
+    assert pbs.datastore({**raw, "gc-status": {"disk-bytes": 600 * 1000 ** 3}}, 500)["avail"] == 0
+    for gc in (None, {}, {"disk-bytes": 0}):
+        d = pbs.datastore({**raw, "gc-status": gc}, 500)
+        assert d["used"] == raw["used"] and d["quota"] == "unknown"
+    assert pbs.quotas({"main": 500, "a": "x", "b": 0, "c": True}) == {"main": 500.0} and pbs.quotas([1]) == {}
+
+
+def test_datastore_quota_reaches_the_connector(monkeypatch):
+    row = {"store": "main", "total": 10 ** 15, "used": 10 ** 14, "avail": 10 ** 14,
+           "gc-status": {"disk-bytes": 10 ** 11}}
+
+    def answer(req):
+        return httpx.Response(200, json={"data": [row] if req.url.path.endswith("datastore-usage") else []})
+
+    monkeypatch.setattr(pbs, "client", lambda url, headers=None, verify=True: httpx.AsyncClient(
+        base_url=url, transport=httpx.MockTransport(answer)))
+    d = asyncio.run(pbs.fetch({"url": "https://pbs.example", "token": "x", "quota_gb": {"main": 500}}))
+    assert d["datastores"][0]["used"] == 10 ** 11 and d["datastores"][0]["total"] == 5 * 10 ** 11
+
+
 def test_guest_config_is_reduced():
     conf = proxmox.parse_guest_config({
         "net0": f"virtio={MAC.upper()},bridge=vmbr0", "scsi0": "fast:vm-1-disk-0,iothread=1,size=32G",

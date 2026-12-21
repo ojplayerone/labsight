@@ -37,6 +37,8 @@ pbs:
   token: ${PBS_TOKEN}
   verify_tls: false
   max_backup_age_hours: 26                # warn when a guest's last backup is older
+#  quota_gb:                              # datastore on a NAS share with a quota: PBS only sees the whole pool
+#    nas: 500                             # datastore name: quota in GB
 
 portainer:                                # one entry per Portainer instance
   - name: docker-host
