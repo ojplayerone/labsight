@@ -332,7 +332,7 @@ export function createTopology({ h, dur, ago, ipText, pill, onSignedOut, openDev
       kv("Uptime", n.uptime ? dur(n.uptime) : null), kv("CPU", pct(n.cpu)), kv("Memory", pct(n.mem)),
       parent ? kv("Connected to", goTo(parent.id, parent.name)) : null,
       ...data.edges.filter((e) => e.target === n.id || (e.extra && e.source === n.id)).map((e) => kv("Link", h("button", { type: "button",
-        class: `topo-link ${e.status}`, onclick: () => pick("edge", e.id) }, linkLabel(e).replace("\n", " · ") || "wired"))),
+        class: `topo-link ${e.status}`, onclick: () => pick("edge", e.id) }, linkLabel(e).replaceAll("\n", " · ") || "wired"))),
       ...data.groups.filter((g) => g.parent === n.id).map((g) => kv(g.label, goTo(g.id, `${g.count} client${g.count === 1 ? "" : "s"}`))),
       portRows(n),
       n.unifi ? h("button", { type: "button", class: "btn small", onclick: () => openDevice(n.name) }, "Open in UniFi Network") : null]];
