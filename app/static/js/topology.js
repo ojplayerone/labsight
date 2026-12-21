@@ -8,9 +8,9 @@ const LIBS = ["/static/vendor/cytoscape-3.35.1.min.js", "/static/vendor/dagre-3.
 
 // Icon per device type; the colours are --topo-* in app.css. Each type also has its own hardware drawing (see art).
 const ICONS = { gateway: "router", switch: "switch", ap: "wifi", proxmox: "server", nas: "hdd", backup: "archive", server: "server",
-  pc: "monitor", ups: "battery", device: "network", cluster: "server", vm: "monitor", ct: "box", docker: "box", storage: "disk" };
-const LAYERS = { network: "Network", compute: "Compute", storage: "Storage" };
-const SIZE = { gateway: [168, 38], switch: [168, 38], nas: [168, 38], ups: [168, 54], ap: [54, 54], pc: [66, 54], device: [84, 38], cluster: [168, 38] };
+  pc: "monitor", ups: "battery", device: "network", cluster: "server", vm: "monitor", ct: "box", docker: "box", storage: "disk", mains: "power" };
+const LAYERS = { network: "Network", compute: "Compute", storage: "Storage", power: "Power" };
+const SIZE = { gateway: [168, 38], switch: [168, 38], nas: [168, 38], ups: [168, 54], ap: [54, 54], pc: [66, 54], device: [84, 38], cluster: [168, 38], mains: [54, 54] };
 const BOX_SIZE = [118, 54];               // Proxmox nodes and other servers
 const NODE = 54, BOX = 180, PILL_W = 158, PILL_H = 24, PILL_GAP = 6;
 const FONT = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
@@ -86,7 +86,11 @@ function art(n, c) {
   } else if (n.type === "ups") {
     const holes = Array.from({ length: 60 }, (_, i) => dot(76 + (i % 12) * 5.8, 15 + Math.floor(i / 12) * 6, 1.2, "#9aa0a8")).join("");
     body = plate + rect(32, 14, 34, 26, "url(#l)", 'rx="2" stroke="#1d2229"') + rect(39, 22, 17, 10, "none", 'rx="1.5" stroke="#a5d6ff"')
-      + rect(41, 24, 10, 6, c.green) + rect(57, 25, 2, 4, "#a5d6ff") + holes + leds;
+      + rect(41, 24, Math.max(1, 13 * Math.min(100, n.battery ?? 77) / 100).toFixed(1), 6, n.state === "on battery" ? c.amber : n.state === "not monitored" ? "#6e7681" : c.green)
+      + rect(57, 25, 2, 4, "#a5d6ff") + holes + leds;
+  } else if (n.type === "mains") {                    // a wall socket
+    body = rect(3, 3, 48, 48, "url(#p)", 'rx="7" stroke="#b9bec5"') + `<circle cx="27" cy="27" r="17" fill="#c3c9d1" stroke="#a5abb3"/>`
+      + rect(24, 14, 6, 9, "#1d2229", 'rx="1"') + rect(15, 28, 9, 6, "#1d2229", 'rx="1"') + rect(30, 28, 9, 6, "#1d2229", 'rx="1"') + dot(45, 9, 2.4, led);
   } else if (n.type === "ap") {
     body = dot(27, 27, 26, "url(#p)") + `<circle cx="27" cy="27" r="18" fill="none" stroke="${tag}" stroke-width="3"/>` + sym(18.5, 16, 17, "#1d2229") + dot(27, 38.5, 2.2, led);
   } else if (n.type === "pc") {                       // a small CRT, because of course
@@ -115,7 +119,7 @@ function art(n, c) {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, openDevice }) {
+export function createTopology({ h, dur, ago, bytes, ipText, pill, post, onSignedOut, openDevice }) {
   let cy = null, data = null, signature = "", busy = false, network = null, query = "", failed = "";
   let layer = "network";
   try { layer = LAYERS[localStorage.getItem("hd-topo-layer")] ? localStorage.getItem("hd-topo-layer") : layer; } catch { /* private window */ }
@@ -152,7 +156,7 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
   /* ---------------------------------------------------------- look */
   const colourOf = (i) => (i === null || i === undefined ? css("--off") : css(`--topo-v${i}`));
   const ledOf = (x) => css({ ok: "--ok", warn: "--warn", crit: "--crit" }[x] || "--off");
-  const lineOf = (e) => css({ slow: "--warn", blocked: "--crit", down: "--crit" }[e.data("status")] || "--topo-wire");
+  const lineOf = (e) => (e.data("muted") ? css("--off") : css({ slow: "--warn", blocked: "--crit", down: "--crit" }[e.data("status")] || "--topo-wire"));
 
   function styles() {
     const text = css("--text"), bg = css("--topo-bg"), line = css("--border");
@@ -224,7 +228,7 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
   const inks = (n) => ({ green: css("--ok"), amber: css("--warn"), red: css("--crit"), type: css(`--topo-${n.type}`) });
   const nodeData = (n) => ({ id: n.id, type: n.type, health: n.health, label: deviceLabel(n), w: sizeOf(n)[0], h: sizeOf(n)[1], art: art(n, inks(n)) });
   const groupData = (g) => ({ id: g.id, down: g.down || 0, colour: g.colour, label: groupLabel(g) });
-  const edgeData = (e) => ({ id: e.id, source: e.source, target: e.target, speed: e.speed || 0, status: e.status, kind: e.kind, label: linkLabel(e), bend: 70,
+  const edgeData = (e) => ({ id: e.id, source: e.source, target: e.target, speed: e.speed || 0, status: e.status, kind: e.kind, label: linkLabel(e), bend: 70, muted: e.muted ? 1 : 0,
     ...((low) => ({ turn: `${-74 - low}px`, gap: 34 + low }))((NODE - sizeOf(byId(e.target))[1]) / 2) });   // low devices sit lower: keep trunks and labels in line
 
   // Every device plus its client badges is one dagre box: badges go under a leaf, beside a device with children.
@@ -430,9 +434,9 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
     return [n.name, label, [
       h("div", { class: "row" }, pill(n.state, { ok: "ok", warn: "warn", crit: "crit" }[n.health] || ""), n.network ? netChip(n.network) : null,
         n.update ? pill("firmware update", "warn") : null),
-      kv(layer === "network" ? "Model" : "Size", ["storage", "cluster", "docker", "nas"].includes(n.type) && layer !== "network" ? null : n.model), n.ip ? kv("IP", ipText(n.ip)) : null, kv("Firmware", n.firmware),
+      kv(["network", "power"].includes(layer) ? "Model" : "Size", ["storage", "cluster", "docker", "nas"].includes(n.type) && layer !== "network" ? null : n.type === "ups" && layer === "power" ? null : n.model), n.ip ? kv("IP", ipText(n.ip)) : null, kv("Firmware", n.firmware),
       kv("Uptime", n.uptime ? dur(n.uptime) : null), kv("CPU", pct(n.cpu)), kv("Memory", pct(n.mem)), ...infoRows(n),
-      parent ? kv({ compute: "Runs on", storage: "Stored on" }[layer] || "Connected to", goTo(parent.id, parent.name)) : null,
+      parent ? kv({ compute: "Runs on", storage: "Stored on", power: "Plugged into" }[layer] || "Connected to", goTo(parent.id, parent.name)) : null,
       ...data.edges.filter((e) => (layer === "network" || e.extra) && (e.target === n.id || (e.extra && e.source === n.id))).map((e) => kv(e.title || "Link", h("button", { type: "button",
         class: `topo-link ${e.status}`, onclick: () => pick("edge", e.id) }, linkLabel(e).replaceAll("\n", " · ") || "wired"))),
       ...data.groups.filter((g) => g.parent === n.id).map((g) => kv(g.label, goTo(g.id, g.down ? `${unit(g)}, ${g.down} down` : unit(g)))),
@@ -450,13 +454,23 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
         kv(e.title ? "Between" : "From", goTo(a.id, at(a))), kv(e.title ? "And" : "To", goTo(b.id, at(b)))]];
     }
     return [`${a.name} ↔ ${b.name}`, e.extra ? "Extra link" : "Link", [
-      h("div", { class: "row" }, pill(LINK_TEXT[e.status], { ok: "ok", slow: "warn" }[e.status] || "crit")),
+      h("div", { class: "row" }, pill(LINK_TEXT[e.status], e.muted ? "" : { ok: "ok", slow: "warn" }[e.status] || "crit"), e.muted ? pill("hidden", "") : null),
       kv("From", goTo(a.id, `${a.name}${e.source_port ? ` · port ${e.source_port}` : ""}`)),
       kv("To", goTo(b.id, `${b.name}${e.target_port ? ` · port ${e.target_port}` : ""}`)),
       kv("Speed", speed(e.speed)), kv("Could do", e.max ? speed(e.max) : null), kv("PoE", e.poe_w ? `${e.poe_w} W` : null),
       kv("Type", { wired: "Cable", wireless: "Wireless mesh", virtual: "Virtual (runs on this node)" }[e.kind]),
       e.status === "blocked" ? h("p", { class: "tiny muted", text: "Spanning tree keeps this port closed because another path exists. Normal for a spare cable; if you didn't plan one, look for a loop." }) : null,
-      e.status === "slow" ? h("p", { class: "tiny muted", text: "Both ports can go faster. Usually a damaged or old cable, a bad connector, or a fixed speed setting." }) : null]];
+      e.status === "slow" ? h("p", { class: "tiny muted", text: "Both ports can go faster. Usually a damaged or old cable, a bad connector, or a fixed speed setting." }) : null,
+      e.key ? h("button", { type: "button", class: "btn small", onclick: () => hideWarning(e) }, e.muted ? "Show this warning again" : "Hide this warning") : null,
+      e.key && !e.muted ? h("p", { class: "tiny muted", text: "It comes back by itself if the speed or state of this link changes." }) : null]];
+  }
+
+  async function hideWarning(e) {
+    try {
+      const r = await post("/api/topology/hidden", { key: e.key, hide: !e.muted });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    } catch { failed = "Could not save that, please try again."; renderAround(); return; }
+    refresh();
   }
 
   const slug = (t) => short(t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), 26);
@@ -483,7 +497,7 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
     flag.textContent = layer;
     tabs.replaceChildren(...(data.layers.length > 1 ? data.layers : []).map((x) => h("button", { type: "button", class: x === layer ? "on" : "",
       "aria-pressed": x === layer ? "true" : "false", onclick: () => setLayer(x) }, LAYERS[x])));
-    search.placeholder = { compute: "Find a guest or container…", storage: "Find a storage or guest…" }[layer] || "Find a device or client…";
+    search.placeholder = { compute: "Find a guest or container…", storage: "Find a storage or guest…", power: "Find a device or UPS…" }[layer] || "Find a device or client…";
     if (network && !nets.some((n) => n.name === network)) network = null;
     chips.replaceChildren(...nets.map((n) => h("button", { type: "button", class: `chip${network === n.name ? " on" : ""}`,
       "aria-pressed": network === n.name ? "true" : "false", title: `Show only ${n.name}`,
@@ -504,9 +518,10 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
     const led = (cls, text) => h("span", { class: "topo-key" }, h("i", { class: `topo-led ${cls}` }), text);
     counts.textContent = data.summary || "";
     const status = { network: ["OK, port up", "Critical, offline, port blocked", "Port down"], compute: ["Running", "Critical or offline", "Stopped"],
-      storage: ["OK", "Critical or not available", "Stopped"] }[layer];
+      storage: ["OK", "Critical or not available", "Stopped"], power: ["OK", "Critical or offline", "Not monitored"] }[layer];
     const links = layer === "network" ? [line("ok", "Cable (thicker = faster)"), line("slow", "Slower than both ports can do"), line("blocked", "Blocked (STP) or down"), line("mesh", "Wireless or virtual")]
       : layer === "compute" ? [line("ok", "Runs on"), line("blocked", "Down"), h("span", { class: "topo-key" }, h("i", { class: "topo-dot", style: { background: CACHE } }), "VM memory, with file cache")]
+        : layer === "power" ? [line("ok", "Battery outlet or PoE"), line("mesh", "Surge-only outlet"), line("blocked", "No power or offline")]
         : [line("ok", "Stored on or mounted from"), line("mesh", "Replication"), line("blocked", "Down or failing")];
     legend.replaceChildren(
       block("# devices", ...(data.legend.types || []).map((t) => h("span", { class: "topo-key" },

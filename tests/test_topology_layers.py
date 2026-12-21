@@ -307,9 +307,10 @@ def test_api_layers():
         c.post("/api/login", json={"username": "tester", "password": PASSWORD}, headers=hdr)
         c.post("/api/sidebar", json={}, headers=hdr)               # other tests turn sources off or fake their data
         c.get("/api/data?force=true")
-        for layer, kind in (("network", "gateway"), ("compute", "vm"), ("storage", "storage")):
+        for layer, kind in (("network", "gateway"), ("compute", "vm"), ("storage", "storage"),
+                            ("power", "ups")):
             t = c.get(f"/api/topology?layer={layer}").json()
-            assert t["ok"] and t["layer"] == layer and t["layers"] == ["network", "compute", "storage"]
+            assert t["ok"] and t["layer"] == layer and t["layers"] == ["network", "compute", "storage", "power"]
             assert kind in {n["type"] for n in t["nodes"]} and t["summary"]
-        assert c.get("/api/topology?layer=power").status_code == 422
+        assert c.get("/api/topology?layer=nope").status_code == 422
         assert '"_' not in c.get("/api/data").text

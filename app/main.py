@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
-from . import alerting, auth, demo, summary, topology, topology_layers, updates_watch
+from . import alerting, auth, demo, reminders, summary, topology, topology_layers, topology_power, updates_watch
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
@@ -33,7 +33,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.21.1"
+VERSION = "1.22.0"
 
 problems = settings.validate()
 if problems:
@@ -459,6 +459,25 @@ def _unas_alerts(add: Callable[..., None]) -> None:
             add("critical" if t >= crit else "warning", "unas", f"{name}: {t} °C", f"temp:{key}")
 
 
+def _reminders() -> list[dict]:
+    raw = demo.reminders() if settings.demo else lab.get("reminders")
+    return reminders.load(raw, dt.date.today())
+
+
+def _never_backed_up(px: dict, pb: dict) -> list[dict]:
+    """Guests without a single backup in PBS. Silent when PBS couldn't be read completely, so it never cries wolf."""
+    if not pb.get("backups") or pb.get("unread"):
+        return []
+    have = {str(b.get("id")) for b in pb["backups"]}
+    skip = {str(x) for x in (lab.get("pbs") or {}).get("skip_guests") or []}
+    # A backup server can't back itself up.
+    host = demo.PBS_HOST if settings.demo else topology.host_of((lab.get("pbs") or {}).get("url"))
+    sta = (((_cache.get("unifi") or {}).get("data") or {}).get("_topology") or {}).get("clients")
+    own = topology_layers.Finder(px.get("guests") or [], px.get("_guests") or {}, sta).guest(host)
+    return [g for g in px.get("guests") or [] if g is not own and str(g.get("vmid")) not in have | skip
+            and str(g.get("name")) not in skip]
+
+
 def _alerts() -> list[dict]:
     out: list[dict] = []
     now = time.time()
@@ -518,6 +537,11 @@ def _alerts() -> list[dict]:
             hours = int((now - b["last"]) / 3600)
             add("warning", "pbs", f"Last backup of {b['type']}/{b['id']} is {hours} h old{why}",
                 f"age:{b['type']}/{b['id']}")
+    for g in _never_backed_up(px, pb):
+        add("warning", "pbs", f"{g['type']} {g.get('name') or '?'} ({g['vmid']}) has never been backed up to PBS",
+            f"never:{g['vmid']}")
+    for text, key in reminders.alerts(_reminders()):
+        add("warning", "reminders", text, key)
     for d in pb.get("datastores", []):
         if d.get("total") and d["used"] / d["total"] > 0.85:
             add("warning", "pbs", f"Datastore {d['store']} above 85%")
@@ -683,15 +707,33 @@ async def data(force: bool = False) -> dict:
         "configured": sorted(SOURCES),          # set up in config.yaml (whether shown or not)
         "sidebar": _sidebar,
         **_alert_view(),
+        "reminders": _reminders(),
         "updates": _updates(),
     }
 
 
-LAYERS = {"network": "unifi", "compute": "proxmox", "storage": "proxmox"}   # layer -> the source it can't do without
+LAYERS = {"network": "unifi", "compute": "proxmox", "storage": "proxmox",
+          "power": "unifi"}   # layer -> the source it can't do without
+
+
+def _network_map() -> dict:
+    """The Network layer from the cache (see topology.py)."""
+    uf = (_cache.get("unifi") or {}).get("data") or {}
+    px = (_cache.get("proxmox") or {}).get("data") or {}
+    ips = px.get("_node_ips") or {}
+    cfg = (lab.get("unifi") or {}).get("topology")
+    return topology.build(
+        uf, uf.get("_topology") or {},
+        pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
+             for n in px.get("nodes", [])],
+        hosts={topology.NAS: topology.host_of((lab.get("unas") or {}).get("url")),
+               topology.BACKUP: topology.host_of((lab.get("pbs") or {}).get("url"))},
+        endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
+        alerts=_alerts())
 
 
 @app.get("/api/topology")
-async def topology_map(layer: Literal["network", "compute", "storage"] = "network") -> dict:
+async def topology_map(layer: Literal["network", "compute", "storage", "power"] = "network") -> dict:
     """The map (read-only, signed-in only), built from the data Labsight already polls."""
     await _refresh()
     entry = _cache.get(LAYERS[layer]) or {}
@@ -711,15 +753,12 @@ async def topology_map(layer: Literal["network", "compute", "storage"] = "networ
     nas_host = topology.host_of((lab.get("unas") or {}).get("url"))
     pbs_host = topology.host_of((lab.get("pbs") or {}).get("url"))
     if layer == "network":
-        ips = px.get("_node_ips") or {}
-        cfg = (lab.get("unifi") or {}).get("topology")
-        return {**base, **topology.build(
-            uf, raw,
-            pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
-                 for n in px.get("nodes", [])],
-            hosts={topology.NAS: nas_host, topology.BACKUP: pbs_host},
-            endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
-            alerts=_alerts())}
+        return {**base, **topology.hide_known(_network_map(), _hidden)}
+    if layer == "power":
+        cfg = lab.get("topology")
+        return {**base, **topology_power.build(
+            _network_map(), uf.get("ups"), demo.POWER if settings.demo else topology_power.power_config(
+                cfg.get("power") if isinstance(cfg, dict) else None), _alerts())}
     if layer == "compute":
         conf = [{"name": p.get("name"), "host": topology.host_of(p.get("url")), "guest": p.get("guest")}
                 for p in lab.get("portainer") or [] if isinstance(p, dict)]
@@ -753,6 +792,48 @@ def _load_layout() -> dict:
 
 
 _layout: dict = _load_layout()
+
+
+# ---------------------------------------------------------------- link warnings hidden on the topology page
+HIDDEN_FILE = DATA_DIR / "topology-hidden.json"
+
+
+def _load_hidden() -> set[str]:
+    try:
+        raw = json.loads(HIDDEN_FILE.read_text(encoding="utf-8"))
+        return {str(k)[:300] for k in raw[:200]} if isinstance(raw, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+_hidden: set[str] = _load_hidden()
+
+
+class HideBody(BaseModel):
+    key: str
+    hide: bool = True
+
+
+@app.post("/api/topology/hidden")
+async def hide_warning(body: HideBody) -> dict:
+    """Hide or show one link warning. Only a warning that is on the map right now can be hidden."""
+    if body.hide:
+        if body.key not in {e.get("key") for e in topology.hide_known(_network_map(), _hidden)["edges"]} - {None}:
+            raise HTTPException(404, "no such warning")
+        if len(_hidden) >= 200:
+            raise HTTPException(400, "too many hidden warnings")
+        _hidden.add(body.key)
+    else:
+        _hidden.discard(body.key)
+    saved = True
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = HIDDEN_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(_hidden), indent=1), encoding="utf-8")
+        tmp.replace(HIDDEN_FILE)
+    except OSError:
+        saved = False
+    return {"ok": True, "saved": saved}
 
 
 # ---------------------------------------------------------------- alert state + notifications

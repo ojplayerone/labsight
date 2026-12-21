@@ -36,10 +36,13 @@ async def fetch(cfg: dict) -> dict:
         usage = (await get_json(c, "/api2/json/status/datastore-usage")).get("data", [])
         stores = [u.get("store") for u in usage if u.get("store")]
 
+        unread: list[str] = []
+
         async def groups(store: str):
             try:
                 return store, (await get_json(c, f"/api2/json/admin/datastore/{store}/groups")).get("data", [])
-            except Exception:
+            except Exception:  # noqa: BLE001  the other datastores still count
+                unread.append(store)
                 return store, []
 
         group_lists = await asyncio.gather(*(groups(s) for s in stores))
@@ -60,4 +63,4 @@ async def fetch(cfg: dict) -> dict:
     backups.sort(key=lambda b: (b["type"] or "", int(b["id"]) if str(b["id"]).isdigit() else 0))
     packages = None if apt is None else [
         {"name": p.get("Package"), "current": p.get("OldVersion"), "latest": p.get("Version")} for p in apt]
-    return {"datastores": datastores, "backups": backups, "packages": packages}
+    return {"datastores": datastores, "backups": backups, "packages": packages, "unread": unread}

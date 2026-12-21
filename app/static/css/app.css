@@ -782,7 +782,7 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
   --topo-bg: #0d1117; --topo-bar: #161b22; --topo-wire: #56b868;
   --topo-gateway: #bc8cff; --topo-switch: #58a6ff; --topo-ap: #39c5cf; --topo-proxmox: #ff8c42; --topo-nas: #f778ba;
   --topo-backup: #d4a373; --topo-server: #9da7b3; --topo-pc: #7ee787; --topo-ups: #f2cc60; --topo-device: #8b949e;
-  --topo-cluster: #7ee787; --topo-vm: #58a6ff; --topo-ct: #39c5cf; --topo-docker: #a5d6ff; --topo-storage: #ffa657;
+  --topo-cluster: #7ee787; --topo-vm: #58a6ff; --topo-ct: #39c5cf; --topo-docker: #a5d6ff; --topo-storage: #ffa657; --topo-mains: #f2cc60;
   --topo-v0: #58a6ff; --topo-v1: #f778ba; --topo-v2: #ffa657; --topo-v3: #39c5cf; --topo-v4: #bc8cff; --topo-v5: #f2cc60;
   --topo-v6: #a5d6ff; --topo-v7: #d4a373;
   --surface: #0d1117; --surface-2: #161b22; --surface-3: #21262d; --border: #30363d; --border-strong: #484f58; --track: #30363d;

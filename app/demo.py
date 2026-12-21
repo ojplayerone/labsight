@@ -24,6 +24,17 @@ NAS_HOST, PBS_HOST = "192.168.1.20", "192.168.1.60"
 NAS_MOUNTS = {"docker-host": ["Photos", "Media"], "backup-server": ["Backups"]}
 
 
+# A UPS that Labsight can't read, next to the UniFi one (whose outlets are named after the devices).
+POWER = {"Server UPS": [(None, "pve1"), (None, "pve2"), (None, "pve3")]}
+
+
+def reminders() -> list[dict]:
+    def day(n: int) -> str:
+        return time.strftime("%Y-%m-%d", time.localtime(time.time() + n * 86400))
+    return [{"name": "GitHub token", "date": day(18), "note": "fine-grained, read-only"},
+            {"name": "SSH key", "date": day(340), "note": "make a new one"}]
+
+
 def proxmox() -> dict:
     now = time.time()
     nodes = [
@@ -256,7 +267,7 @@ def unifi() -> dict:
             "last_self_test": time.time() - 3 * 86400, "self_test_interval_s": 2592000, "shutdown_minutes": 10,
             "power_cycle_on_restore": True,
             "outlets": [{"index": i, "name": n, "on": True, "battery": i <= 4} for i, n in enumerate(
-                ["Gateway", "Core Switch", "PoE Switch", "NAS", "Outlet 5", "Outlet 6", "Outlet 7", "Outlet 8"], 1)],
+                ["Gateway", "Core Switch", "PoE Switch", "Main NAS", "Outlet 5", "Outlet 6", "Outlet 7", "Outlet 8"], 1)],
         }],
         "_topology": {"devices": classic, "clients": sta},
     }
