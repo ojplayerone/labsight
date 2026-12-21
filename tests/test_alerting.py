@@ -231,9 +231,9 @@ def test_ha_first_push_grace(monkeypatch):
 
 
 def test_ha_waiting_is_info(monkeypatch):
-    monkeypatch.setattr(main.demo, "reminders", list)
     from app import main
     from app.connectors import homeassistant as ha
+    monkeypatch.setattr(main.demo, "reminders", list)
     monkeypatch.setattr(main, "_cache", {"homeassistant": {"ok": False, "error": ha.WAITING, "data": None}})
     assert [a["level"] for a in main._alerts()] == ["info"]
     monkeypatch.setattr(main, "_cache", {"homeassistant": {"ok": False, "error": "no push for 5 min", "data": None}})
@@ -241,9 +241,9 @@ def test_ha_waiting_is_info(monkeypatch):
 
 
 def test_mcp_connector_and_alerts(monkeypatch):
-    monkeypatch.setattr(main.demo, "reminders", list)
     from app import main
     from app.connectors import mcp as mcp_conn
+    monkeypatch.setattr(main.demo, "reminders", list)
 
     stats = {"version": "0.2.0", "uptime_seconds": 60, "calls_total": 3, "errors_total": 0,
              "per_tool": {"lab_overview": 3}, "per_day": {"2026-12-10": 3},
