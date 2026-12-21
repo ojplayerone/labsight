@@ -266,9 +266,11 @@ def _uplink(classic: dict, integ: dict, g: _Graph, down: dict, sta: dict, names:
 
 # ---------------------------------------------------------------- the graph
 def build(uf: dict, raw: dict | None = None, *, pve: list[dict] | None = None, hosts: dict | None = None,
-          endpoints: dict[str, str] | None = None, alerts: list[dict] | None = None) -> dict:
+          endpoints: dict[str, str] | None = None, guests: list[dict] | None = None,
+          alerts: list[dict] | None = None) -> dict:
     """uf: the UniFi source data; raw: {"devices": trim_devices(), "clients": trim_clients()};
-    pve: [{name, ip, status}]; hosts: {"nas": host, "backup": host}; endpoints: endpoint_config()."""
+    pve: [{name, ip, status}]; hosts: {"nas": host, "backup": host}; endpoints: endpoint_config();
+    guests: running guests as [{name, node, macs}], to explain a client count that is lower than the guest count."""
     raw, notes = raw or {}, []
     classic_rows, sta_rows = raw.get("devices"), raw.get("clients")
     if classic_rows is None:
@@ -443,6 +445,12 @@ def build(uf: dict, raw: dict | None = None, *, pve: list[dict] | None = None, h
                 put(f"grp:{host}:guests", host, "guests", "VMs & containers", port, row)
             else:
                 put(f"grp:{where}:port:{port or 0}", where, "port", f"Port {port}" if port else "Wired", port, row)
+        drawn = {n["name"] for n in g.nodes.values() if n["type"] == PROXMOX}
+        for x in guests or []:
+            macs = {_mac(m) for m in x.get("macs") or []} - {None}
+            if x.get("node") in drawn and macs and not macs & set(sta):
+                notes.append(f"{x.get('name')} runs on {x['node']}, but UniFi doesn't list it as a client, "
+                             "so it isn't in that node's count.")
         if lost:
             notes.append(f"{lost} client{'s' if lost > 1 else ''} without a known access point or switch.")
     for c in _rows(uf.get("client_list")):

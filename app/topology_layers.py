@@ -33,6 +33,11 @@ def _pct(used: object, total: object) -> float | None:
     return round(u / t * 100, 1) if t and u is not None else None
 
 
+def _pct_text(used: object, total: object) -> str:
+    """Whole percent from the raw numbers: rounding an already rounded value turned 9.46 into 10."""
+    return f"{(T._num(used) or 0) / (T._num(total) or 1) * 100:.0f}%"
+
+
 def _node(nid: str, typ: str, name: object, **kw: object) -> dict:
     return {"id": nid, "type": typ, "name": str(name or "?"), "model": None, "ip": None, "state": "online",
             "health": "ok", "parent": None, "unifi": False, "ports": [], "network": None, "info": [], "meters": None,
@@ -201,7 +206,7 @@ def compute(px: dict, *, docker: list[dict] | None = None, docker_hosts: list[di
         x["info"].append(["Replicated to", ", ".join(sorted(replicas.get(g.get("vmid"), []))) or "nowhere"])
         if backups is not None:
             ts = last.get(str(g.get("vmid")))
-            x["info"].append(["Last backup", ts, "ago"] if ts else ["Last backup", "none found"])
+            x["info"].append(["Last backup", ts, "ago"] if ts else ["Last backup", "not in PBS"])
         nodes.append(x)
         if parent:
             edges.append(_edge(parent, nid, f"{'VM' if g.get('type') == 'VM' else 'CT'} {g.get('vmid')}"))
@@ -220,6 +225,9 @@ def compute(px: dict, *, docker: list[dict] | None = None, docker_hosts: list[di
         hosts[name] = nid
         if inst.get("error"):
             continue                                       # already an alert
+        if inst.get("hidden"):
+            notes.append(f"{name}: Portainer counts {plural(inst['hidden'], 'more container')} than its user may see. "
+                         "Give that user access to them in Portainer (Access control) to show them here.")
         for host in inst.get("hosts") or []:
             stacks: dict[str, list[dict]] = {}
             for c in host.get("containers") or []:
@@ -270,7 +278,7 @@ def storage(px: dict, *, nas: dict | None = None, nas_host: str | None = None, p
         health = "crit" if not up else "crit" if (pct or 0) >= 95 else "warn" if (pct or 0) >= 85 else "ok"
         n = _node(nid, "storage", name, parent=parent, network=kind, usage=pct, health=health,
                   state="available" if up else "not available",
-                  model=f"{what} · {pct:.0f}%" if pct is not None else what,
+                  model=f"{what} · {_pct_text(used, total)}" if pct is not None else what,
                   info=[["Type", what], ["Used", [used, total], "of"] if total else None, *kw.pop("info", [])], **kw)
         nodes.append(n)
         return n
@@ -294,11 +302,13 @@ def storage(px: dict, *, nas: dict | None = None, nas_host: str | None = None, p
             level = str(raid[0].get("level") or "").upper().replace("RAID", "RAID ") if raid else ""
             lose = raid[0].get("can_lose") if raid else None
             disks = [d for d in nas.get("disks") or [] if not d.get("cache")]
+            cache = len(nas.get("disks") or []) - len(disks)
             fine = all(str(p.get("status")).lower() == "fullyoperational" for p in pools)
-            n.update(usage=_pct(use, cap), model=" · ".join(x for x in (level, f"{_pct(use, cap) or 0:.0f}%") if x),
+            n.update(usage=_pct(use, cap), model=" · ".join(x for x in (level, _pct_text(use, cap)) if x),
                      health="ok" if fine else "crit", state="healthy" if fine else str(pools[0].get("status")),
                      open={"view": "drive", "label": "Open in UniFi Drive"},
                      info=[["Used", [use, cap], "of"], ["RAID", level or None], ["Disks", len(disks) or None],
+                           ["SSD cache", plural(cache, "SSD") if cache else None],
                            ["Can lose", plural(lose, "disk") if lose is not None else None]])
         nodes.append(n)
         return nid
@@ -400,7 +410,8 @@ def storage(px: dict, *, nas: dict | None = None, nas_host: str | None = None, p
             here = disks.get((r["storage"], name))
             pct = _pct(r.get("disk"), r.get("maxdisk")) or 0
             if not here and up and pct < 85 and (configs or r.get("plugin") not in ("zfspool", "lvmthin")):
-                spare.append({"name": r["storage"], "detail": f"{what} · {pct:.0f}% used"})
+                used = _pct_text(r.get("disk"), r.get("maxdisk"))
+                spare.append({"name": r["storage"], "detail": f"{what} · {used} used"})
                 continue
             nid = shown[(r["storage"], name)] = f"st:{r['storage']}:{name}"
             card(nid, r["storage"], pid, r.get("disk"), r.get("maxdisk"), LOCAL, what, up,

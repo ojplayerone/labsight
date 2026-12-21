@@ -135,6 +135,7 @@ def build(cache: dict, alerts: list[dict], updates: list[dict], *, site: str, ve
                 "host": inst.get("name"),
                 "running": sum(1 for c in cs if c.get("state") == "running"),
                 "total": len(cs),
+                **({"hidden": inst["hidden"]} if inst.get("hidden") else {}),
                 "containers": [{"name": c.get("name"), "state": c.get("state"), "status": c.get("status"),
                                 "stack": c.get("stack")} for c in cs],
             })

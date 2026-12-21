@@ -72,6 +72,14 @@ def test_content(client):
     assert ups["under"] == "Mains" and ups["info"]["Battery"].endswith("%")
 
 
+def test_same_pool_on_every_node_is_told_apart(client):
+    t = get(client, "storage")
+    names = [n["name"] for n in t["nodes"]]
+    assert len(names) == len(set(names)) and [n for n in names if n.endswith(")")]
+    assert all(e["from"] != e["to"] for e in t["links"])
+    assert {g["on"] for g in t["groups"] if g["label"] == "Guest disks"} <= set(names)
+
+
 def test_free_text_is_redacted():
     node = {"id": "a", "type": "pc", "name": "box 192.0.2.7", "info": [["Seen", 1000, "ago"], ["Used", [1, 4], "of"],
                                                                       ["None", None], ["Empty", [None, 0], "of"]]}

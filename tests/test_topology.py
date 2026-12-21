@@ -152,6 +152,15 @@ def test_proxmox_node_is_matched_by_ip_and_carries_its_guests():
     assert t["notes"] == ["Proxmox node node-b: not found among UniFi's wired clients."]
 
 
+def test_running_guest_unifi_does_not_list_is_noted():
+    guests = [{"name": "seen", "node": "node1", "macs": ["02:00:00:00:01:33"]},
+              {"name": "quiet", "node": "node1", "macs": ["02:00:00:00:09:99"]},
+              {"name": "unknown", "node": "node1", "macs": []}, {"name": "far", "node": "gone", "macs": [GW]}]
+    kw = {"pve": [{"name": "node1", "ip": "192.0.2.50", "status": "online"}], "guests": guests}
+    t = build(clients=[wired(50, "node1", CORE, 4), wired(51, "seen", CORE, 4)], **kw)
+    assert [n.split()[0] for n in t["notes"]] == ["quiet"]
+
+
 def test_nas_with_two_cables_and_backup_vm():
     t = build(clients=[wired(20, "big-nas", CORE, 5), wired(21, "Big NAS", CORE, 6), wired(10, "node-a", CORE, 4),
                        wired(22, "store", CORE, 4)],

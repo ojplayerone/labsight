@@ -6,6 +6,7 @@ client names: phones, cameras and other clients of a switch or access point beco
 from __future__ import annotations
 
 import time
+from collections import Counter
 from typing import Any
 
 from .redact import redact
@@ -40,10 +41,18 @@ def _text(v: Any) -> str | None:
     return redact(str(v).replace("\n", " · "), 200) if v else None
 
 
+def _names(nodes: list[dict]) -> dict[str, str]:
+    """id -> name. Names used twice (one storage pool per node) get their parent's name, so links stay readable."""
+    plain = {n["id"]: redact(n.get("name"), 120) for n in nodes}
+    seen = Counter(plain.values())
+    return {n["id"]: f"{plain[n['id']]} ({plain[n['parent']]})" if seen[plain[n["id"]]] > 1
+            and n.get("parent") in plain else plain[n["id"]] for n in nodes}
+
+
 def compact(t: dict, now: float | None = None) -> dict:
     now = now or time.time()
     layer = t["layer"]
-    names = {n["id"]: redact(n.get("name"), 120) for n in t["nodes"]}
+    names = _names(t["nodes"])
     clients: dict[str, int] = {}
     groups = []
     for g in t["groups"]:
