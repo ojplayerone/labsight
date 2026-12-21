@@ -21,7 +21,18 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
-from . import alerting, auth, demo, reminders, summary, topology, topology_layers, topology_power, updates_watch
+from . import (
+    alerting,
+    auth,
+    demo,
+    reminders,
+    summary,
+    topology,
+    topology_api,
+    topology_layers,
+    topology_power,
+    updates_watch,
+)
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
@@ -33,7 +44,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.22.0"
+VERSION = "1.23.0"
 
 problems = settings.validate()
 if problems:
@@ -58,7 +69,7 @@ app = FastAPI(title="Labsight", docs_url=None, redoc_url=None, openapi_url=None,
 # ---------------------------------------------------------------- security headers
 PUSH_PATH = "/api/push/homeassistant"
 API_PATH = "/api/v1/summary"   # read-only machine API, own bearer token (see app/summary.py)
-API_PATHS = (API_PATH, "/api/v1/task-log", "/api/v1/network-events")   # all GET-only, same token
+API_PATHS = (API_PATH, "/api/v1/task-log", "/api/v1/network-events", "/api/v1/topology")   # all GET-only, same token
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -1405,6 +1416,16 @@ async def api_network_events(request: Request, hours: float = 24, match: str = "
             continue
         rows.append(e)
     return JSONResponse({"hours": hours, "match": needle or None, "total": len(rows), "events": rows[:limit]})
+
+
+@app.get("/api/v1/topology")
+async def api_topology(
+    request: Request, layer: Literal["network", "compute", "storage", "power"] = "network",
+) -> Response:
+    """One layer of the topology map as names, links and states (see topology_api.py). Same token and gate."""
+    if refused := await _api_refused(request):
+        return refused
+    return JSONResponse(topology_api.compact(await topology_map(layer)))
 
 
 @app.get("/api/profile")

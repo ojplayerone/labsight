@@ -308,6 +308,7 @@ What it never returns: IP or MAC addresses, client lists, internal URLs, notes, 
 
 - `GET /api/v1/task-log?upid=…&lines=150`: status and last lines of one Proxmox task. The UPID is validated strictly and must name a known node.
 - `GET /api/v1/network-events?hours=24&match=…&limit=200`: the UniFi Network system log (UniFi Network 9+; client connects, drops and roams, wired port changes, admin access), rendered from names only. **Off unless `api.network_events: true`**: Wi-Fi drops include cameras and doorbells.
+- `GET /api/v1/topology?layer=network|compute|storage|power`: one layer of the Topology map as names, links and states. No addresses; clients are only a count per device.
 
 Free text from other systems (task logs, events, replication errors) has IP addresses, MAC addresses and URLs replaced before it leaves Labsight.
 
