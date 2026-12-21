@@ -11,7 +11,7 @@ const TYPES = {
   proxmox: ["octagon", "server"], nas: ["barrel", "hdd"], backup: ["round-tag", "archive"], server: ["rectangle", "server"],
   pc: ["cut-rectangle", "monitor"], ups: ["round-pentagon", "battery"], device: ["round-diamond", "network"],
 };
-const NODE = 54, BOX = 156, PILL_W = 142, PILL_H = 24, PILL_GAP = 6, LABEL_H = 44;
+const NODE = 54, BOX = 156, PILL_W = 142, PILL_H = 24, PILL_GAP = 6;
 const LINK_TEXT = { ok: "OK", slow: "Slower than it could be", blocked: "Blocked by spanning tree (STP)", down: "Down" };
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -124,7 +124,10 @@ export function createTopology({ h, dur, ago, ipText, pill, onSignedOut, openDev
   const byId = (id) => data.nodes.find((n) => n.id === id);
   const groupById = (id) => data.groups.find((g) => g.id === id);
   const portText = (p) => (p ? `P${p}` : "");
-  const deviceLabel = (n) => `${n.name}${n.model && n.model !== n.name ? `\n${short(n.model, 24)}` : ""}`;
+  const plain = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  // The model is left out when the name already says it.
+  const deviceLabel = (n) => `${short(n.name, 40)}${n.model && !plain(n.name).includes(plain(n.model)) ? `\n${short(n.model, 20)}` : ""}`;
+  const labelHeight = (n) => 18 + 14 * deviceLabel(n).split("\n").reduce((s, line) => s + Math.ceil(line.length / 20), 0);
   const groupLabel = (g) => `${short(g.kind === "guests" ? "VMs & CTs" : g.label, 15)} · ${g.count}`;
   function linkLabel(e) {
     const ports = e.source_port && e.target_port ? `P${e.source_port} → P${e.target_port}` : portText(e.source_port || e.target_port);
@@ -148,7 +151,7 @@ export function createTopology({ h, dur, ago, ipText, pill, onSignedOut, openDev
       const mine = data.groups.filter((x) => x.parent === n.id);
       const beside = kids.has(n.id) && mine.length > 0;
       const stack = mine.length * (PILL_H + PILL_GAP);
-      const height = beside ? Math.max(NODE + LABEL_H, stack) : NODE + LABEL_H + stack;
+      const height = beside ? Math.max(NODE + labelHeight(n), stack) : NODE + labelHeight(n) + stack;
       const width = beside ? BOX + PILL_W + 14 : BOX;
       const d = depth(n);
       tall[d] = Math.max(tall[d] || 0, height);
@@ -166,7 +169,7 @@ export function createTopology({ h, dur, ago, ipText, pill, onSignedOut, openDev
       const x = left + BOX / 2;
       pos[n.id] = { x, y: top + NODE / 2 };
       mine.forEach((gr, i) => {
-        const y = (beside ? top : top + NODE + LABEL_H) + i * (PILL_H + PILL_GAP) + PILL_H / 2;
+        const y = (beside ? top : top + NODE + labelHeight(n)) + i * (PILL_H + PILL_GAP) + PILL_H / 2;
         pos[gr.id] = { x: beside ? left + BOX + PILL_W / 2 : x, y };
       });
     }

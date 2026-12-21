@@ -186,7 +186,7 @@ def unifi() -> dict:
     for d, idx in ((devices[1], 5), (devices[2], 10)):
         d["ports"] = sorted([p for p in d["ports"] if p["idx"] != idx] + [up(idx, 10000, conn="SFPPLUS")],
                             key=lambda p: p["idx"])
-    devices.append(dev(6, "Desk Switch", "USW Flex 2.5G 5", "192.168.1.7", ["switching"],
+    devices.append(dev(6, "USW Flex 2.5G 5 Upstairs Desk", "USW Flex 2.5G 5", "192.168.1.7", ["switching"],
                        [up(n, 2500) for n in (1, 2)] + [down(n) for n in (3, 4)] + [up(5, 100)], uplink="PoE Switch"))
     devices[5]["ports"][4]["max"] = 2500
     for i, d in enumerate(devices, 1):
@@ -213,7 +213,7 @@ def unifi() -> dict:
     sta = [wired(i, f"pve{i}", f"192.168.1.{10 + i}", 2, i) for i in (1, 2, 3)]
     sta += [wired(10, "docker-host", "192.168.1.50", 2, 1), wired(11, "web-host", "192.168.30.51", 2, 2, "IoT", 30),
             wired(12, "backup-server", "192.168.1.60", 2, 3), wired(13, "Main NAS", "192.168.1.20", 1, 3),
-            wired(14, "Main NAS", "192.168.1.21", 1, 4), wired(15, "Desktop PC", "192.168.1.30", 1, 7),
+            wired(14, "Main-NAS", "192.168.1.21", 1, 4), wired(15, "Desktop PC", "192.168.1.30", 1, 7),
             wired(16, "Printer", "192.168.1.31", 5, 1), wired(17, "TV", "192.168.30.32", 5, 2, "IoT", 30),
             wired(18, "Garage Camera", "192.168.20.40", 2, 4, "Cameras", 20)]
     wifi_names = ["Laptop", "Phone", "Tablet", "Speaker", "Doorbell", "Thermostat", "Watch", "Guest phone"]

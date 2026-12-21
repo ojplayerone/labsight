@@ -153,7 +153,7 @@ def test_proxmox_node_is_matched_by_ip_and_carries_its_guests():
 
 
 def test_nas_with_two_cables_and_backup_vm():
-    t = build(clients=[wired(20, "big-nas", CORE, 5), wired(21, "big-nas", CORE, 6), wired(10, "node-a", CORE, 4),
+    t = build(clients=[wired(20, "big-nas", CORE, 5), wired(21, "Big NAS", CORE, 6), wired(10, "node-a", CORE, 4),
                        wired(22, "store", CORE, 4)],
               pve=[{"name": "node-a", "ip": None, "status": "offline"}],
               hosts={"nas": "192.0.2.20", "backup": "192.0.2.22"})
