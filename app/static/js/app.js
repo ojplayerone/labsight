@@ -913,6 +913,8 @@ function kpi({ ico, tone = "", label, value, unit, foot, go }) {
 }
 
 /* ---------- movable cards: layout saved on the server so it follows you between devices */
+const quotaNote = (d) => (d.quota ? h("p", { class: "tiny muted", text: d.quota === "used" ? "Size of the backups at the last garbage collection, against your quota."
+  : "The quota needs a finished garbage collection. Showing the whole disk until then." }) : null);
 const keyed = (el, key) => { if (el) el.dataset.key = String(key); return el; };
 function sortGrid(id, grid) {
   grid.dataset.sort = id;
@@ -1303,7 +1305,8 @@ VIEW_FN.backups = () => {
         h("div", { class: "node-stats" },
           h("div", { class: "kv" }, h("span", { text: "Used" }), h("b", { text: bytes(d.used) })),
           h("div", { class: "kv" }, h("span", { text: "Free" }), h("b", { text: bytes(d.avail) })),
-          h("div", { class: "kv" }, h("span", { text: "Total" }), h("b", { text: bytes(d.total) })),
+          h("div", { class: "kv" }, h("span", { text: d.quota === "used" ? "Quota" : "Total" }), h("b", { text: bytes(d.total) })),
+          quotaNote(d),
           d.error ? h("div", { class: "kv" }, h("span", { text: "Error" }), h("b", { text: d.error })) : null))))),
     section("Backup groups", `${pb.backups.length} groups`,
       h("div", { class: "card flush" }, table(["Type", "ID", "Guest", "Last backup", "Snapshots", "Status"], pb.backups.map((x) => {
@@ -1630,7 +1633,7 @@ VIEW_FN.drive = () => {
     pb ? section("Backup datastores (PBS)", null, h("div", { class: "grid g-3" }, pb.datastores.map((d) => h("div", { class: "card" },
       h("div", { class: "card-title" }, icon("archive"), d.store, h("span", { class: "sub", text: "datastore" })),
       h("div", { class: "meter-label" }, h("span", { text: "used" }), h("b", { text: `${bytes(d.used)} / ${bytes(d.total)}` })),
-      meter(frac(d.used, d.total), undefined, 0.75, 0.85))))) : null,
+      meter(frac(d.used, d.total), undefined, 0.75, 0.85), quotaNote(d))))) : null,
   ];
 };
 

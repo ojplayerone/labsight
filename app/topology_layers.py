@@ -20,6 +20,8 @@ SHARED, LOCAL, BACKUPS = "Shared (NAS)", "Local", "Backups"
 PLUGINS = {"nfs": "NFS", "cifs": "SMB", "zfspool": "ZFS", "lvmthin": "LVM-thin", "lvm": "LVM", "dir": "Directory",
            "btrfs": "Btrfs", "cephfs": "CephFS", "rbd": "Ceph RBD", "pbs": "Backup server", "iscsi": "iSCSI"}
 NET_PLUGINS = ("nfs", "cifs")
+QUOTA = {"used": "the quota, at the last garbage collection",
+         "unknown": "the whole disk (no garbage collection yet, so the quota can't be used)"}
 
 
 def _plain(s: object) -> str:
@@ -137,10 +139,10 @@ def _guest_node(g: dict, nid: str, parent: str | None, ha: dict, ip: str | None 
     size = f"{g.get('maxcpu') or '?'} vCPU · {(g.get('maxmem') or 0) / 1024 ** 3:.3g} GB"
     return _node(nid, "vm" if vm else "ct", g.get("name") or sid, parent=parent, model=size, ip=ip,
                  network=VM if vm else LXC, state=str(g.get("status") or "unknown"), health="ok" if up else "off",
-                 uptime=g.get("uptime") or None, meters=_meters(g, up),
+                 uptime=g.get("uptime") or None, meters=_meters(g, up), mem_cache=vm,
                  info=[["ID", f"{'VM' if vm else 'CT'} {g.get('vmid')}"],
                        ["CPU", f"{(g.get('cpu') or 0) * 100:.0f}% of {g.get('maxcpu') or '?'} vCPU"] if up else None,
-                       ["Memory", [g.get("mem"), g.get("maxmem")], "of"],
+                       ["Memory (with file cache)" if vm else "Memory", [g.get("mem"), g.get("maxmem")], "of"],
                        ["High availability", ha.get(sid) or "not managed"]],
                  open={"view": "vms", "label": "Open in VMs"})
 
@@ -364,7 +366,8 @@ def storage(px: dict, *, nas: dict | None = None, nas_host: str | None = None, p
             nid = f"ds:{d.get('store')}"
             kept = [b for b in pbs.get("backups") or [] if b.get("store") == d.get("store")]
             card(nid, d.get("store") or "?", pbs_id, d.get("used"), d.get("total"), BACKUPS, "Datastore",
-                 not d.get("error"), open={"view": "backups", "label": "Open in Backups"})
+                 not d.get("error"), info=[["Measured against", QUOTA.get(d.get("quota"))]],
+                 open={"view": "backups", "label": "Open in Backups"})
             edges.append(_edge(pbs_id, nid, "datastore", status="down" if d.get("error") else "ok"))
             if kept:
                 groups.append(_group(f"grp:{nid}:backups", nid, "Backups", BACKUPS, "guest", [

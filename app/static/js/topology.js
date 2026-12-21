@@ -51,6 +51,8 @@ function portArt(ports, x, y, w, hh, c) {
 
 const word = (x, y, text, size) => `<text x="${x}" y="${y}" font-family="monospace" font-weight="700" font-size="${size}" fill="#adb7c2">${text}</text>`;
 // A segmented level meter, like on a tape deck: green, then amber, then red.
+// A VM's memory includes its file cache, so "full" is normal there: one calm colour, no amber or red.
+const CACHE = "#58a6ff";
 function vu(x, y, w, hh, value, warn, crit, c) {
   const n = Math.max(6, Math.floor(w / 6)), step = w / n, lit = Math.ceil((Math.min(100, value || 0) / 100) * n);
   return Array.from({ length: n }, (_, i) => {
@@ -103,7 +105,8 @@ function art(n, c) {
       + word(34, 22, typeof n.usage === "number" ? `${Math.round(n.usage)}%` : "–", 13) + vu(34, 32, w - 43, 11, n.usage, 75, 85, c);
   } else if (n.meters) {                              // live CPU and memory
     body = rect(1, 1, w - 2, hh - 2, "url(#d)", 'rx="5" stroke="#4b5563"') + strip + dot(36.5, 11, 2.6, led) + dot(45, 11, 2.6, "#1f6feb")
-      + Object.entries(n.meters).map(([k, v], i) => word(33, 28 + i * 14, k, 7.5) + vu(52, 21.5 + i * 14, w - 60, 7.5, v, 75, 90, c)).join("");
+      + Object.entries(n.meters).map(([k, v], i) => word(33, 28 + i * 14, k, 7.5) + vu(52, 21.5 + i * 14, w - 60, 7.5, v, 75, 90,
+        k === "MEM" && n.mem_cache ? { green: CACHE, amber: CACHE, red: CACHE } : c)).join("");
   } else {
     body = rect(1, 1, w - 2, hh - 2, "url(#d)", 'rx="5" stroke="#4b5563"') + strip
       + [0, 1, 2, 3, 4].map((i) => rect(34, 10 + i * 5.6, w - 43, 2, "#454c56")).join("") + dot(36.5, hh - 9, 2.6, led) + dot(45, hh - 9, 2.6, "#1f6feb");
@@ -503,7 +506,7 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, onSignedOut, 
     const status = { network: ["OK, port up", "Critical, offline, port blocked", "Port down"], compute: ["Running", "Critical or offline", "Stopped"],
       storage: ["OK", "Critical or not available", "Stopped"] }[layer];
     const links = layer === "network" ? [line("ok", "Cable (thicker = faster)"), line("slow", "Slower than both ports can do"), line("blocked", "Blocked (STP) or down"), line("mesh", "Wireless or virtual")]
-      : layer === "compute" ? [line("ok", "Runs on"), line("blocked", "Down")]
+      : layer === "compute" ? [line("ok", "Runs on"), line("blocked", "Down"), h("span", { class: "topo-key" }, h("i", { class: "topo-dot", style: { background: CACHE } }), "VM memory, with file cache")]
         : [line("ok", "Stored on or mounted from"), line("mesh", "Replication"), line("blocked", "Down or failing")];
     legend.replaceChildren(
       block("# devices", ...(data.legend.types || []).map((t) => h("span", { class: "topo-key" },

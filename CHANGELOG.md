@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.21.1] - 2026-12-21
+### Added
+- `pbs.quota_gb` (optional): the quota of the NAS share a datastore lives on. PBS only sees the whole pool there, so Labsight now compares the size of the backups, as measured by the last garbage collection, with your quota. This applies to the Backups and UniFi Drive pages, Topology, the 85% alert and the API.
+### Changed
+- **Topology**: the memory meter of VMs has one calm colour. Proxmox counts a VM's file cache as used memory, so amber and red were false alarms.
+
 ## [1.21.0] - 2026-12-21
 ### Added
 - **Topology has three layers**, with tabs in the window's title bar: Network, Compute and Storage. Your choice is remembered.
