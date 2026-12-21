@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-21
+### Added
+- `GET /api/v1/topology?layer=network|compute|storage|power` on the read-only machine API, for labsight-mcp 0.7.0's `topology` tool: names, links, ports, speeds and states. No addresses; phones, cameras and other clients are only a count per switch or access point. Same token, allowlist and Caddy block as the other `/api/v1` endpoints.
+
+### Changed
+- Power layer: the badge next to Mains now says "Not on a UPS" when `topology.power` is set. It lists devices that aren't on any UPS you named.
+
 ## [1.22.0] - 2026-12-21
 ### Added
 - **Topology: Power layer.** Mains → UPS → what is plugged into it → what that feeds over PoE, with battery, runtime, load and watts. UniFi outlets named like a device are matched by themselves; `topology.power` in `config.yaml` covers the rest, including a UPS Labsight can't read.
