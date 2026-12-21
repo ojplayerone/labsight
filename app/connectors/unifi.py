@@ -1,7 +1,8 @@
 """UniFi Network official Integration API (API key from Settings > Integrations).
 Reads devices with live statistics, ports and radios, clients, networks (VLANs) and Wi-Fi.
 UniFi UPS units (battery, runtime, load, outlets) come from the classic stat/device call, which
-accepts the same read-only API key; if it doesn't, the UPS list is just empty."""
+accepts the same read-only API key; if it doesn't, the UPS list is just empty. The topology page uses the
+same call plus stat/sta (clients), reduced to a few fields by app/topology.py."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import time
 
 import httpx
 
+from ..topology import trim_clients, trim_devices
 from .base import ConnectorError, client, get_json, require
 
 log = logging.getLogger(__name__)
@@ -131,7 +133,7 @@ async def fetch(cfg: dict) -> dict:
         async def _nothing():
             return None
 
-        details, stats, clients, networks, wifi, classic = await asyncio.gather(
+        details, stats, clients, networks, wifi, classic, sta = await asyncio.gather(
             asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}") if d.get("id") else _nothing()
                              for d in dev_list)),
             asyncio.gather(*(get(f"{BASE}/sites/{sid}/devices/{d['id']}/statistics/latest") if d.get("id")
@@ -140,6 +142,7 @@ async def fetch(cfg: dict) -> dict:
             get(f"{BASE}/sites/{sid}/networks", limit=100),
             get(f"{BASE}/sites/{sid}/wifi/broadcasts", limit=100),
             get(f"/proxy/network/api/s/{site_ref}/stat/device"),
+            get(f"/proxy/network/api/s/{site_ref}/stat/sta"),
         )
 
     names = {d["id"]: d.get("name") or d.get("model") for d in dev_list if d.get("id")}
@@ -195,6 +198,9 @@ async def fetch(cfg: dict) -> dict:
         "clients": (clients or {}).get("totalCount", len(client_rows)), "clients_by_type": by_type,
         "client_list": rows, "networks": net_rows, "wifi": wifi_rows,
         "ups": ups_from_stat((classic or {}).get("data") if isinstance(classic, dict) else None),
+        # Only for topology.py: main.py never sends keys that start with "_" to the browser.
+        "_topology": {"devices": trim_devices((classic or {}).get("data") if isinstance(classic, dict) else None),
+                      "clients": trim_clients((sta or {}).get("data") if isinstance(sta, dict) else None)},
     }
 
 

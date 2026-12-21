@@ -1,5 +1,6 @@
 import { icon, hasIcon } from "./icons.js";
 import { signOutReason, startIdleWatch } from "./idle.js";
+import { createTopology } from "./topology.js";
 import { cancelled, createPasskey, passkeysSupported } from "./webauthn.js";
 
 /* ============================================================ helpers */
@@ -60,6 +61,7 @@ const pill = (text, cls) => h("span", { class: `pill ${cls ?? stateClass(text)}`
 const VIEWS = [
   { id: "overview", label: "Overview", icon: "overview", group: "Dashboard" },
   { id: "network", label: "UniFi Network", icon: "network", group: "Infrastructure", src: ["unifi"] },
+  { id: "topology", label: "Topology", icon: "topology", group: "Infrastructure", src: [] },
   { id: "protect", label: "UniFi Protect", icon: "camera", group: "Infrastructure", src: ["protect"] },
   { id: "drive", label: "UniFi Drive", icon: "hdd", group: "Infrastructure", src: [] },
   { id: "compute", label: "Proxmox", icon: "server", group: "Infrastructure", src: ["proxmox"] },
@@ -445,7 +447,7 @@ function setThemeIcon() {
 /* ============================================================ sidebar (customisable) */
 // Which sources a page needs to have something to show, and which it "owns" (turning the page
 // off stops polling these). Mirrors OWNS in main.py.
-const NEEDS = { network: ["unifi"], protect: ["protect"], drive: ["unas", "unifi", "pbs", "proxmox"], compute: ["proxmox"],
+const NEEDS = { network: ["unifi"], topology: ["unifi"], protect: ["protect"], drive: ["unas", "unifi", "pbs", "proxmox"], compute: ["proxmox"],
   vms: ["proxmox"], containers: ["portainer"], backups: ["pbs"], github: ["github"], websites: ["websites"],
   home: ["homeassistant"], mcp: ["mcp"], services: ["services"] };
 const OWNS = { network: ["unifi"], protect: ["protect"], compute: ["proxmox"],
@@ -2264,6 +2266,16 @@ VIEW_FN.notes = () => {
 // One search box in the top bar. Searches what Labsight already has in memory (every source's
 // data, the alerts and the page names) plus the text of the notes (server-side, /api/notes?q=).
 // Press "/" or Ctrl/Cmd+K to focus it; arrows + Enter to pick; Esc to close.
+/* ---------------------------------------------------------- Topology (js/topology.js) */
+const topo = createTopology({ h, dur, ago, ipText, pill,
+  onSignedOut: () => location.replace(`/login?reason=${signOutReason()}`),
+  openDevice: (name) => { location.hash = "#network"; setTimeout(() => flashText(name), 60); } });
+VIEW_FN.topology = () => {
+  if (!src("unifi")) return [banner("unifi", "UniFi")];
+  setTimeout(topo.refresh, 0);   // after the page is in place: the map needs its size
+  return [topo.root];
+};
+
 const gs = { q: "", open: false, sel: 0, items: [], notes: [], notesFor: "", timer: null };
 
 const SRC_LABEL = { ups: "UPS", proxmox: "Proxmox", unifi: "UniFi Network", protect: "UniFi Protect", unas: "UniFi Drive", disks: "Disks",
@@ -2454,6 +2466,8 @@ function render() {
     $("content").replaceChildren(h("div", { class: "grid g-kpi" }, [1, 2, 3, 4, 5, 6].map(() => h("div", { class: "skel", style: { height: "118px" } }))));
     return;
   }
+  // The map keeps its zoom, position and open panel: refresh it in place.
+  if (state.view === "topology" && !state.editing && src("unifi") && topo.mounted()) { topo.refresh(); return; }
   const active = document.activeElement;
   const focusId = active && active.id ? active.id : null;
   const caret = focusId && active.selectionStart;

@@ -161,6 +161,8 @@ async def fetch(cfg: dict) -> dict:
         "nodes": nodes, "guests": [g for g in guests if not g["template"]],
         "storage": storage, "ha": ha_services, "ha_manager": ha_manager, "replication": replication,
         "failed_tasks": failed_tasks,
+        # Only for topology.py (finds the nodes among the UniFi clients); never sent to the browser.
+        "_node_ips": {s["name"]: s.get("ip") for s in status if s.get("type") == "node" and s.get("name")},
         "recent_tasks": [
             {"upid": t.get("upid"), "type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
              "user": t.get("user"), "status": (t.get("status") or "running")[:120],

@@ -246,6 +246,7 @@ The device has to trust Caddy's local CA first (see above), or the browser won't
 |---|---|---|
 | Overview | Health summary, node gauges, services, alerts | all |
 | UniFi Network | Devices, clients, and a **Power** card for UniFi UPS units: battery, runtime, load, input/output voltage, self-test, safe-shutdown point and every outlet (battery-backed or surge-only). Alerts when the UPS is on battery (critical near the shutdown point), on a battery fault, above 80% load or when the monthly self-test is overdue. The Overview gets a UPS tile | UniFi Network API (same API key; the UPS data comes from the classic `stat/device` call) |
+| Topology | The network as a tree: gateway, switches, access points, Proxmox nodes, NAS and PCs, with ports, speed and PoE on every link. Blocked (STP) and slow links stand out; clients are collapsed into badges per Wi-Fi network or port. Draw more machines with `unifi.topology.endpoints` | UniFi Network, plus node addresses from Proxmox |
 | UniFi Protect | Cameras, sensors, lights, chimes, batteries | UniFi Protect API |
 | UniFi Drive | Pool health (RAID, cache, scrub) and every drive bay, plus share and datastore usage | UniFi Drive (same `unas:` data as the Disks page), Proxmox, PBS; falls back to the NAS status from UniFi Network |
 | Proxmox | Cluster, nodes, storage, replication | Proxmox VE |
@@ -472,3 +473,4 @@ CI runs lint, tests, a JavaScript syntax check, compose validation and a Docker 
 - [CHANGELOG.md](CHANGELOG.md): release history
 - [SECURITY.md](SECURITY.md): how to report a vulnerability
 - [LICENSE](LICENSE): MIT
+- [Third-party licenses](app/static/vendor/LICENSES.txt): Cytoscape.js and dagre (MIT), used by the Topology page

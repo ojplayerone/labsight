@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
-from . import alerting, auth, demo, summary, updates_watch
+from . import alerting, auth, demo, summary, topology, updates_watch
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
@@ -33,7 +33,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 
 problems = settings.validate()
 if problems:
@@ -659,6 +659,14 @@ def _updates() -> list[dict]:
     return out
 
 
+def _public(entry: dict) -> dict:
+    """A cached source as the page gets it: without our bookkeeping and the internal "_" keys."""
+    out = {k: v for k, v in entry.items() if k != "checked"}
+    if isinstance(out.get("data"), dict):
+        out["data"] = {k: v for k, v in out["data"].items() if not k.startswith("_")}
+    return out
+
+
 @app.get("/api/data")
 async def data(force: bool = False) -> dict:
     await _refresh(force)
@@ -667,7 +675,7 @@ async def data(force: bool = False) -> dict:
         "version": VERSION, "demo": settings.demo, "refresh": REFRESH, "generated": time.time(),
         "user": _profile.get("name") or settings.display_name,
         "logo": _profile.get("logo") or DEFAULT_LOGO,
-        "sources": {k: {kk: vv for kk, vv in v.items() if kk != "checked"} for k, v in _cache.items()},
+        "sources": {k: _public(v) for k, v in _cache.items()},
         "limits": {k: _limits(k) for k in ("node", "vm", "ct")} | {
             "storage": float((lab.get("thresholds") or {}).get("storage", THRESHOLD_DEFAULTS["storage"])),
             "snapshot_days": _snap_max_days(),
@@ -677,6 +685,28 @@ async def data(force: bool = False) -> dict:
         **_alert_view(),
         "updates": _updates(),
     }
+
+
+@app.get("/api/topology")
+async def network_topology() -> dict:
+    """The network map (read-only, signed-in only), built from the data Labsight already polls."""
+    await _refresh()
+    entry = _cache.get("unifi") or {}
+    uf = entry.get("data")
+    out = {"ok": bool(entry.get("ok")), "error": entry.get("error"), "fetched": entry.get("fetched")}
+    if not uf:
+        return {**out, "nodes": [], "edges": [], "groups": [], "legend": {}, "problems": [], "notes": []}
+    px = (_cache.get("proxmox") or {}).get("data") or {}
+    ips = px.get("_node_ips") or {}
+    cfg = (lab.get("unifi") or {}).get("topology")
+    return {**out, **topology.build(
+        uf, uf.get("_topology"),
+        pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
+             for n in px.get("nodes", [])],
+        hosts={topology.NAS: topology.host_of((lab.get("unas") or {}).get("url")),
+               topology.BACKUP: topology.host_of((lab.get("pbs") or {}).get("url"))},
+        endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
+        alerts=_alerts())}
 
 
 # ---------------------------------------------------------------- card layout (saved on the server)
@@ -824,7 +854,7 @@ async def set_layout(body: LayoutBody) -> dict:
 SIDEBAR_FILE = DATA_DIR / "sidebar.json"
 # Pages that can be placed in groups. Until 1.9.0 network/protect/drive sat under a "unifi" parent;
 # old saved layouts are migrated in _clean_sidebar (the parent is replaced by its pages in place).
-PAGES = ("overview", "network", "protect", "drive", "compute", "vms", "containers", "backups",
+PAGES = ("overview", "network", "topology", "protect", "drive", "compute", "vms", "containers", "backups",
          "github", "websites", "home", "mcp", "services", "notes")
 UNIFI_PAGES = ("network", "protect", "drive")
 # Sources a page owns: turning the page "off" stops polling these (no data, alerts or updates).

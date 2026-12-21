@@ -772,3 +772,76 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
   .nav { align-items: center; }
   .nav a { flex: 0 0 auto; height: 40px; }
 }
+
+/* ------------------------------------------------------------------ topology (1.19.0)
+   Device types (white icon on the fill) and networks. Every colour has at least 3:1 contrast: types against
+   the icon, networks against the card, in both themes (checked in tests/test_topology.py). */
+:root, [data-theme="light"] {
+  --topo-gateway: #7c3aed; --topo-switch: #2563eb; --topo-ap: #0e7490; --topo-proxmox: #c2410c; --topo-nas: #be185d;
+  --topo-backup: #92400e; --topo-server: #475569; --topo-pc: #4d7c0f; --topo-ups: #a16207; --topo-device: #64748b;
+  --topo-v0: #2563eb; --topo-v1: #c026d3; --topo-v2: #ea580c; --topo-v3: #0d9488; --topo-v4: #7c3aed; --topo-v5: #a16207;
+  --topo-v6: #db2777; --topo-v7: #4d7c0f; --topo-line: #94a3b8;
+}
+[data-theme="dark"] {
+  --topo-gateway: #8b5cf6; --topo-switch: #3b82f6; --topo-ap: #0891b2; --topo-proxmox: #ea580c; --topo-nas: #db2777;
+  --topo-backup: #b45309; --topo-server: #64748b; --topo-pc: #65880f; --topo-ups: #a16207; --topo-device: #64748b;
+  --topo-v0: #60a5fa; --topo-v1: #e879f9; --topo-v2: #fb923c; --topo-v3: #2dd4bf; --topo-v4: #a78bfa; --topo-v5: #facc15;
+  --topo-v6: #f472b6; --topo-v7: #a3e635; --topo-line: #56637d;
+}
+.topo-bar { margin-bottom: 12px; }
+.topo-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.topo-chips .chip { border: 1px solid var(--border); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; min-height: 30px; padding: 2px 10px; }
+.topo-chips .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.topo-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.topo .search input.nohit { color: var(--crit); }
+.topo-problems { display: flex; flex-wrap: wrap; gap: 8px; }
+.topo-problems .banner.warn { background: var(--warn-soft); color: var(--text); }
+.topo-problems .banner.warn svg.i { color: var(--warn); }
+.topo-problems .banner { border: 0; cursor: pointer; text-align: left; width: auto; margin: 0 0 12px; }
+/* No card animation: it would tie the phone's bottom sheet (position: fixed) to the card. */
+.topo-wrap { animation: none; position: relative; overflow: hidden; height: calc(100vh / var(--ui-scale) - 260px); min-height: 440px; }
+/* Undo the display-size zoom inside the canvas, so the map is drawn at full resolution. */
+.topo-canvas { position: absolute; inset: 0; zoom: calc(1 / var(--ui-scale)); touch-action: none; }
+.topo-canvas.over { cursor: pointer; }
+.__________cytoscape_container { position: absolute; }
+.topo-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.topo-zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; }
+.topo-zoom .btn { background: var(--surface); min-width: 34px; }
+.topo-panel { position: absolute; top: 12px; right: 12px; width: 320px; max-height: calc(100% - 24px); overflow: auto; padding: 14px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.topo-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.topo-panel-head b { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.topo-panel-head small, .topo-clients small { color: var(--muted); display: block; }
+.topo-link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-weight: 600; text-align: right; }
+.topo-link.slow { color: var(--warn); } .topo-link.blocked, .topo-link.down { color: var(--crit); }
+.topo-clients { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.topo-clients li { display: flex; align-items: center; gap: 9px; }
+.topo-clients li > div { flex: 1; min-width: 0; }
+.topo-clients li > div b { overflow-wrap: anywhere; }
+.topo-clients li > .mono { font-weight: 500; font-size: 12px; }
+.topo-ports table { width: 100%; font-size: 12px; border-collapse: collapse; }
+.topo-ports td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); }
+.topo-ports tr.off td { color: var(--muted); } .topo-ports tr.crit td { color: var(--crit); font-weight: 600; }
+.topo-notes { margin-top: 10px; }
+.topo-legend { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.topo-legend h3 { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.topo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; }
+.topo-type { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: #fff; }
+.topo-type svg.i { width: 15px; height: 15px; }
+.topo-type.ap { border-radius: 50%; }
+.topo-type.gateway { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); border-radius: 0; }
+.topo-type.proxmox { clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); border-radius: 0; }
+.topo-ring { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--ok); }
+.topo-ring.warn { border: 3px dashed var(--warn); } .topo-ring.crit { border: 3px dashed var(--crit); }
+.topo-line { width: 28px; border-top: 3px solid var(--topo-line); }
+.topo-line.slow { border-top: 4px solid var(--warn); } .topo-line.blocked { border-top: 4px dashed var(--crit); } .topo-line.mesh { border-top-style: dotted; }
+@media (max-width: 720px) {
+  .topo-wrap { height: 68vh; min-height: 380px; }
+  .topo-chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 2px; }
+  .topo-chips .chip { flex: none; min-height: 36px; }
+  .topo-zoom .btn { min-width: 42px; min-height: 40px; }
+  .topo-problems .banner { width: 100%; margin-bottom: 0; } .topo-problems { margin-bottom: 12px; }
+  .topo-panel { position: fixed; z-index: 30; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 60vh; border-radius: 18px 18px 0 0;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .topo-panel .icon-btn { min-width: 40px; min-height: 40px; }
+}

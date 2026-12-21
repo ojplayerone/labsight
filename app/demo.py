@@ -181,6 +181,48 @@ def unifi() -> dict:
         dev(4, "AP Upstairs", "U7 Pro", "192.168.1.5", ["accessPoint"], rad=radios, clients=11, uplink="PoE Switch"),
         dev(5, "AP Downstairs", "U7 Pro", "192.168.1.6", ["accessPoint"], rad=radios, clients=9, uplink="PoE Switch"),
     ]
+    # Topology (same shape as the reduced stat/device and stat/sta rows): one redundant cable that spanning
+    # tree blocks and one switch stuck at 100M, so the map has something to show.
+    for d, idx in ((devices[1], 5), (devices[2], 10)):
+        d["ports"] = sorted([p for p in d["ports"] if p["idx"] != idx] + [up(idx, 10000, conn="SFPPLUS")],
+                            key=lambda p: p["idx"])
+    devices.append(dev(6, "Desk Switch", "USW Flex 2.5G 5", "192.168.1.7", ["switching"],
+                       [up(n, 2500) for n in (1, 2)] + [down(n) for n in (3, 4)] + [up(5, 100)], uplink="PoE Switch"))
+    devices[5]["ports"][4]["max"] = 2500
+    for i, d in enumerate(devices, 1):
+        d["mac"] = f"02:00:00:00:00:0{i}"
+    mac = [d["mac"] for d in devices]
+    link = {1: (0, 11, 1, 10000), 2: (1, 2, 9, 10000), 3: (2, 5, 1, 2500), 4: (2, 6, 1, 2500), 5: (2, 8, 5, 100)}
+    classic = []
+    for i, d in enumerate(devices):
+        blocked = {(1, 5), (2, 10)} if i in (1, 2) else set()
+        classic.append({
+            "mac": d["mac"], "type": ["udm", "usw", "usw", "uap", "uap", "usw"][i], "state": 1,
+            "uplink": {"uplink_mac": mac[link[i][0]], "uplink_remote_port": link[i][1], "port_idx": link[i][2],
+                       "speed": link[i][3], "max_speed": 2500 if i > 2 else 10000, "type": "wire"} if i in link else {},
+            "ports": [{"port_idx": p["idx"], "up": p["state"] == "UP", "speed": p["speed"] or 0,
+                       "stp_state": "discarding" if (i, p["idx"]) == (2, 10) and blocked else "forwarding",
+                       **({"poe_power": f"{9 + p['idx'] * 0.7:.2f}"} if i == 2 and p["idx"] in (5, 6, 8) else {})}
+                      for p in d["ports"]],
+            "lldp": [{"chassis_id": mac[2], "local_port_idx": 5, "port_id": "Port 10"}] if i == 1 else []})
+
+    def wired(n, name, ip, sw, port, net="Default", vlan=1, rate=None):
+        return {"mac": f"02:00:00:00:01:{n:02x}", "name": name, "ip": ip, "is_wired": True, "sw_mac": mac[sw],
+                "sw_port": port, "network": net, "vlan": vlan, "wired_rate_mbps": rate}
+
+    sta = [wired(i, f"pve{i}", f"192.168.1.{10 + i}", 2, i) for i in (1, 2, 3)]
+    sta += [wired(10, "docker-host", "192.168.1.50", 2, 1), wired(11, "web-host", "192.168.30.51", 2, 2, "IoT", 30),
+            wired(12, "backup-server", "192.168.1.60", 2, 3), wired(13, "Main NAS", "192.168.1.20", 1, 3),
+            wired(14, "Main NAS", "192.168.1.21", 1, 4), wired(15, "Desktop PC", "192.168.1.30", 1, 7),
+            wired(16, "Printer", "192.168.1.31", 5, 1), wired(17, "TV", "192.168.30.32", 5, 2, "IoT", 30),
+            wired(18, "Garage Camera", "192.168.20.40", 2, 4, "Cameras", 20)]
+    wifi_names = ["Laptop", "Phone", "Tablet", "Speaker", "Doorbell", "Thermostat", "Watch", "Guest phone"]
+    for i in range(20):
+        ssid, net, vlan = [("Home", "Default", 1), ("Home", "Default", 1), ("IoT", "IoT", 30),
+                           ("Guest", "Guest", 99)][i % 4 if i < 14 else i % 3]
+        sta.append({"mac": f"02:00:00:00:02:{i:02x}", "name": f"{wifi_names[i % 8]} {i + 1}", "is_wired": False,
+                    "ip": f"192.168.{vlan}.{100 + i}", "ap_mac": mac[3 + (i // 2) % 2], "essid": ssid, "network": net,
+                    "vlan": vlan, "signal": -45 - i})
     names = ["Laptop", "Phone", "Tablet", "TV", "Printer", "Doorbell", "Camera", "Speaker", "NAS", "Desktop"]
     client_list = [{"name": f"{n} {i}", "type": "Wireless" if i % 3 else "Wired", "ip": f"192.168.1.{100 + i}",
                     "since": "2026-12-04T08:00:00Z", "via": devices[3 + i % 2]["name"] if i % 3 else "PoE Switch",
@@ -205,6 +247,7 @@ def unifi() -> dict:
             "outlets": [{"index": i, "name": n, "on": True, "battery": i <= 4} for i, n in enumerate(
                 ["Gateway", "Core Switch", "PoE Switch", "NAS", "Outlet 5", "Outlet 6", "Outlet 7", "Outlet 8"], 1)],
         }],
+        "_topology": {"devices": classic, "clients": sta},
     }
 
 
