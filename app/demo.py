@@ -20,6 +20,10 @@ def _wave(seed: float, base: float, amp: float) -> float:
     return max(0.01, min(0.99, base + amp * math.sin(t + seed) + random.uniform(-0.03, 0.03)))
 
 
+NAS_HOST, PBS_HOST = "192.168.1.20", "192.168.1.60"
+NAS_MOUNTS = {"docker-host": ["Photos", "Media"], "backup-server": ["Backups"]}
+
+
 def proxmox() -> dict:
     now = time.time()
     nodes = [
@@ -50,8 +54,10 @@ def proxmox() -> dict:
         storage.append({"storage": "tank", "node": f"pve{i}", "status": "available",
                         "disk": int(1.8 * TB * (0.12 + i * 0.05)), "maxdisk": int(1.8 * TB), "shared": False,
                         "plugin": "zfspool"})
-    storage.append({"storage": "nas-backups", "node": "pve1", "status": "available", "disk": int(3.1 * TB),
-                    "maxdisk": int(30 * TB), "shared": True, "plugin": "nfs"})
+        storage.append({"storage": "local", "node": f"pve{i}", "status": "available", "disk": int(9 * GB),
+                        "maxdisk": int(96 * GB), "shared": False, "plugin": "dir"})
+        storage.append({"storage": "nas-files", "node": f"pve{i}", "status": "available", "disk": int(7.9 * TB),
+                        "maxdisk": int(35.8 * TB), "shared": True, "plugin": "nfs"})
     repl = [
         {"id": f"{v}-{k}", "guest": v, "target": tgt, "last_sync": int(now - random.randint(600, 6500)),
          "fail_count": 0, "error": ""}
@@ -69,6 +75,10 @@ def proxmox() -> dict:
                        "nodes": "pve1:3,pve2:2,pve3:1", "affinity": None, "strict": True, "disabled": False}],
         },
         "replication": repl, "failed_tasks": [],
+        "_guests": {v: {"macs": [], "disks": [{"key": "scsi0" if t == "VM" else "rootfs", "storage": "tank",
+                                                "size": f"{m * 4}G"}]} for v, _, t, _, _, m in guests},
+        "_storages": [{"storage": "nas-files", "type": "nfs", "server": NAS_HOST, "content": "backup,iso,vztmpl"},
+                      {"storage": "pbs", "type": "pbs", "server": PBS_HOST, "content": "backup"}],
         "recent_tasks": [
             {"upid": f"UPID:pve{1 + k % 3}:0000{k:04X}:00A1B2C3:{int(now) - 3600 * k:08X}:{typ}:{vid}:root@pam:",
              "type": typ, "id": vid, "node": f"pve{1 + k % 3}", "user": "root@pam",

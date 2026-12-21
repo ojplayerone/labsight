@@ -782,6 +782,7 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
   --topo-bg: #0d1117; --topo-bar: #161b22; --topo-wire: #56b868;
   --topo-gateway: #bc8cff; --topo-switch: #58a6ff; --topo-ap: #39c5cf; --topo-proxmox: #ff8c42; --topo-nas: #f778ba;
   --topo-backup: #d4a373; --topo-server: #9da7b3; --topo-pc: #7ee787; --topo-ups: #f2cc60; --topo-device: #8b949e;
+  --topo-cluster: #7ee787; --topo-vm: #58a6ff; --topo-ct: #39c5cf; --topo-docker: #a5d6ff; --topo-storage: #ffa657;
   --topo-v0: #58a6ff; --topo-v1: #f778ba; --topo-v2: #ffa657; --topo-v3: #39c5cf; --topo-v4: #bc8cff; --topo-v5: #f2cc60;
   --topo-v6: #a5d6ff; --topo-v7: #d4a373;
   --surface: #0d1117; --surface-2: #161b22; --surface-3: #21262d; --border: #30363d; --border-strong: #484f58; --track: #30363d;
@@ -801,6 +802,12 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 @keyframes topo-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .topo-cursor { animation: none; } }
 .topo-counts { white-space: nowrap; font-size: 12px; }
+.topo-tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.topo-tabs:empty { display: none; }
+.topo-tabs button { font: inherit; font-size: 12px; padding: 5px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.topo-tabs button + button { border-left: 1px solid var(--border); }
+.topo-tabs button:hover { color: var(--text); }
+.topo-tabs button.on { background: var(--ok); color: #0a0e13; font-weight: 700; }
 .topo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; }
 .topo-bar .search { min-width: 290px; }
 .topo-bar .search input { font-family: var(--mono); }
@@ -841,6 +848,10 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 .topo-clients li { display: flex; align-items: center; gap: 9px; }
 .topo-clients li > div { flex: 1; min-width: 0; }
 .topo-clients li > div b { overflow-wrap: anywhere; }
+.topo-panel .kv { gap: 16px; }
+.topo-panel .kv > b { white-space: normal; text-align: right; overflow-wrap: anywhere; }
+.topo-clients li.bad b { color: var(--warn); }
+.topo-clients li small { overflow-wrap: anywhere; }
 .topo-clients li > .mono { font-weight: 400; font-size: 12px; }
 .topo-ports table { width: 100%; font-size: 12px; border-collapse: collapse; }
 .topo-ports td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); }
@@ -859,6 +870,8 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 @media (max-width: 720px) {
   .topo-wrap { height: 68vh; min-height: 380px; }
   .topo-counts { display: none; }
+  .topo-title { flex-wrap: wrap; }
+  .topo-tabs { width: 100%; } .topo-tabs button { flex: 1; min-height: 38px; }
   .topo-bar .search { width: 100%; min-width: 0; }
   .topo-chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding-bottom: 2px; }
   .topo-chips .chip { flex: none; min-height: 36px; }

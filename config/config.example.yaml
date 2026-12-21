@@ -42,6 +42,7 @@ portainer:                                # one entry per Portainer instance
   - name: docker-host
     url: https://192.168.1.50:9443
     api_key: ${PORTAINER1_API_KEY}
+#    guest: docker-host                    # only if Topology can't tell which VM / CT this is
     verify_tls: false
   - name: web-host
     url: https://192.168.1.51:9443
@@ -72,6 +73,11 @@ unifi:
 #  topology:                              # Topology page: more wired clients to draw as machines
 #    endpoints:                           # client name (as in UniFi) or IP: proxmox | nas | backup | server | pc
 #      media-box: server
+
+# topology:                                # Topology page, Storage layer
+#   nas_mounts:                            # which VM / CT mounts which NAS shares (no API knows this)
+#     docker-host: [Photos, Media]
+#     backup-server: [Backups]
 
 protect: {}                               # UniFi Protect: reuses the unifi url + api_key above
 #  url: https://192.168.1.1                # only if Protect runs on a different console

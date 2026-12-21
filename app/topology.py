@@ -18,7 +18,8 @@ from urllib.parse import urlsplit
 GATEWAY, SWITCH, AP, UPS, DEVICE = "gateway", "switch", "ap", "ups", "device"
 PROXMOX, NAS, BACKUP, PC, SERVER = "proxmox", "nas", "backup", "pc", "server"
 TYPE_LABELS = {GATEWAY: "Gateway", SWITCH: "Switch", AP: "Access point", PROXMOX: "Proxmox node", NAS: "NAS",
-               BACKUP: "Backup server", SERVER: "Server", PC: "PC", UPS: "UPS", DEVICE: "Other device"}
+               BACKUP: "Backup server", SERVER: "Server", PC: "PC", UPS: "UPS", DEVICE: "Other device",
+               "cluster": "Cluster", "vm": "VM", "ct": "CT (LXC)", "docker": "Docker host", "storage": "Storage"}
 ENDPOINT_TYPES = (PROXMOX, NAS, BACKUP, PC, SERVER)
 VLAN_COLOURS = 8                       # --topo-v0 … --topo-v7 in app.css
 BLOCKED = {"blocking", "discarding", "broken"}
@@ -479,7 +480,8 @@ def build(uf: dict, raw: dict | None = None, *, pve: list[dict] | None = None, h
     return {"nodes": list(g.nodes.values()), "edges": g.edges, "groups": sorted(groups.values(), key=_group_order),
             "legend": {"types": [{"id": t, "label": TYPE_LABELS[t]} for t in TYPE_LABELS if t in types],
                        "networks": vlans, "wifi": ssids},
-            "problems": problems, "notes": notes}
+            "problems": problems, "notes": notes,
+            "summary": f"{len(g.nodes)} devices · {sum(x['count'] for x in groups.values())} clients"}
 
 
 def _group_order(x: dict) -> tuple:
