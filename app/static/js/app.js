@@ -80,7 +80,7 @@ const VIEWS = [
 ];
 // Where each alert source lives, so an alert can link to its page.
 const SOURCE_VIEW = { ups: "network", pve_updates: "updates", portainer_updates: "updates", proxmox: "compute", disks: "disks", unas: "disks", snapshots: "backups", pbs: "backups", portainer: "containers", docker: "containers", unifi: "network",
-  protect: "protect", github: "github", websites: "websites", homeassistant: "home", services: "services", mcp: "mcp" };
+  protect: "protect", github: "github", websites: "websites", homeassistant: "home", services: "services", mcp: "mcp", reminders: "alerts" };
 const state = {
   data: null, view: "overview", lastOk: 0, loading: false,
   q: { guests: "", containers: "", notes: "", clients: "" }, showStopped: true,
@@ -2045,6 +2045,10 @@ VIEW_FN.alerts = () => {
     crit.length ? section("Critical", `${crit.length}`, h("div", { class: "card" }, h("div", { class: "alerts" }, crit.map(row)))) : null,
     warn.length ? section("Warnings", `${warn.length}`, h("div", { class: "card" }, h("div", { class: "alerts" }, warn.map(row)))) : null,
     quiet.length ? section("Acknowledged and silenced", `${quiet.length}`, h("div", { class: "card" }, h("div", { class: "alerts" }, quiet.map(quietRow)))) : null,
+    (d.reminders || []).length ? section("Reminders", "from config.yaml", h("div", { class: "card flush" }, table(["What", "Date", "Left", "Note"], d.reminders.map((r) => [
+      h("b", { text: r.name }), r.date || "–",
+      r.days_left === null ? pill("can't read date", "warn") : pill(r.days_left < 0 ? `${-r.days_left} d overdue` : r.days_left === 0 ? "today" : `${r.days_left} days`, r.days_left <= r.lead ? "warn" : "ok"),
+      r.note || ""])))) : null,
     all.length ? section("By source", null, h("div", { class: "row" }, Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([s, n]) =>
       h("span", { class: "chip", text: `${s} · ${n}` })))) : null,
   ];
@@ -2271,6 +2275,7 @@ VIEW_FN.notes = () => {
 // Press "/" or Ctrl/Cmd+K to focus it; arrows + Enter to pick; Esc to close.
 /* ---------------------------------------------------------- Topology (js/topology.js) */
 const topo = createTopology({ h, dur, ago, bytes, ipText, pill,
+  post: (url, body) => fetch(url, { method: "POST", credentials: "same-origin", headers: jsonHeaders, body: JSON.stringify(body) }),
   onSignedOut: () => location.replace(`/login?reason=${signOutReason()}`),
   openDevice: (name, view = "network") => { location.hash = `#${view}`; setTimeout(() => flashText(name), 60); } });
 VIEW_FN.topology = () => {

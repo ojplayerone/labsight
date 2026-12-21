@@ -37,6 +37,7 @@ pbs:
   token: ${PBS_TOKEN}
   verify_tls: false
   max_backup_age_hours: 26                # warn when a guest's last backup is older
+#  skip_guests: [test-vm, 999]             # no warning when these have never been backed up (name or ID)
 #  quota_gb:                              # datastore on a NAS share with a quota: PBS only sees the whole pool
 #    nas: 500                             # datastore name: quota in GB
 
@@ -80,6 +81,9 @@ unifi:
 #   nas_mounts:                            # which VM / CT mounts which NAS shares (no API knows this)
 #     docker-host: [Photos, Media]
 #     backup-server: [Backups]
+#   power:                                 # Power layer: what is plugged in where
+#     Rack UPS: { 1: Gateway, 2: Core Switch }   # UniFi UPS: outlet number -> device name in UniFi
+#     Server UPS: [pve1, pve2, pve3]       # any other UPS, drawn as "not monitored"
 
 protect: {}                               # UniFi Protect: reuses the unifi url + api_key above
 #  url: https://192.168.1.1                # only if Protect runs on a different console
@@ -147,3 +151,8 @@ services:                                 # tiles on the Services page + up/down
 #  refresh_seconds: 600
 #  hdd_temp_warn_c: 50                   # HDD limits (critical 58); SSDs use ssd_temp_warn_c 70 / ssd_temp_crit_c 80
 #  hdd_temp_crit_c: 58
+
+# Dates to remember: a warning (and a phone message, with notify:) from `days` before the date.
+#reminders:
+#  - { name: GitHub token, date: 2027-12-01, days: 30, note: "fine-grained, read-only" }
+#  - { name: SSH key, date: 2027-12-21 }

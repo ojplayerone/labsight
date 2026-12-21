@@ -19,7 +19,8 @@ GATEWAY, SWITCH, AP, UPS, DEVICE = "gateway", "switch", "ap", "ups", "device"
 PROXMOX, NAS, BACKUP, PC, SERVER = "proxmox", "nas", "backup", "pc", "server"
 TYPE_LABELS = {GATEWAY: "Gateway", SWITCH: "Switch", AP: "Access point", PROXMOX: "Proxmox node", NAS: "NAS",
                BACKUP: "Backup server", SERVER: "Server", PC: "PC", UPS: "UPS", DEVICE: "Other device",
-               "cluster": "Cluster", "vm": "VM", "ct": "CT (LXC)", "docker": "Docker host", "storage": "Storage"}
+               "cluster": "Cluster", "vm": "VM", "ct": "CT (LXC)", "docker": "Docker host", "storage": "Storage",
+               "mains": "Mains"}
 ENDPOINT_TYPES = (PROXMOX, NAS, BACKUP, PC, SERVER)
 VLAN_COLOURS = 8                       # --topo-v0 … --topo-v7 in app.css
 BLOCKED = {"blocking", "discarding", "broken"}
@@ -486,6 +487,27 @@ def build(uf: dict, raw: dict | None = None, *, pve: list[dict] | None = None, h
 
 def _group_order(x: dict) -> tuple:
     return x["parent"], x["port"] or 0, x["label"].lower()
+
+
+def warning_key(e: dict) -> str:
+    """Names one link warning, with its state and speed: a hidden warning comes back when either changes."""
+    return f"{e['id']}|{e['status']}|{e['speed'] or 0}"
+
+
+def hide_known(t: dict, hidden: set[str]) -> dict:
+    """Takes the link warnings the user has hidden out of the problem list; their links are drawn grey."""
+    count = 0
+    for e in t["edges"]:
+        if e["status"] in ("slow", "blocked"):
+            e["key"] = warning_key(e)
+            e["muted"] = e["key"] in hidden
+            count += e["muted"]
+    muted = {e["id"] for e in t["edges"] if e.get("muted")}
+    t["problems"] = [p for p in t["problems"] if p.get("edge") not in muted]
+    if count:
+        many = "s" if count > 1 else ""
+        t["notes"].append(f"{count} hidden link warning{many}: click the grey link to show it again.")
+    return t
 
 
 def _health(g: _Graph, alerts: list[dict]) -> list[dict]:

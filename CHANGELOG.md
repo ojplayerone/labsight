@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-21
+### Added
+- **Topology: Power layer.** Mains → UPS → what is plugged into it → what that feeds over PoE, with battery, runtime, load and watts. UniFi outlets named like a device are matched by themselves; `topology.power` in `config.yaml` covers the rest, including a UPS Labsight can't read.
+- **Hide a link warning** on the Network layer: click the link → "Hide this warning". The link turns grey, and the warning comes back by itself when the link's speed or state changes.
+- **Reminders**: `reminders:` in `config.yaml` lists dates to remember (tokens, keys, licences). They show on the Alerts page and raise a warning, with a phone message, 30 days before.
+- **Alert for guests that have never been backed up** to PBS. The backup server itself is recognised and left out; `pbs.skip_guests` leaves out others.
+
 ## [1.21.1] - 2026-12-21
 ### Added
 - `pbs.quota_gb` (optional): the quota of the NAS share a datastore lives on. PBS only sees the whole pool there, so Labsight now compares the size of the backups, as measured by the last garbage collection, with your quota. This applies to the Backups and UniFi Drive pages, Topology, the 85% alert and the API.
