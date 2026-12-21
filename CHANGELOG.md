@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-21
+### Fixed
+- **Topology**: a NAS or PC whose two links have slightly different names in UniFi (spaces in one, dashes in the other) is now one machine with two cables instead of two machines.
+- **Topology**: long device names no longer run into the client badges below them, and the model is left out when the name already contains it.
+
 ## [1.19.0] - 2026-12-21
 ### Added
 - **Topology page** (Infrastructure → Topology): the network as a tree with the gateway on top. Every link shows the port numbers at both ends, its speed and PoE draw. Links blocked by spanning tree are red and dashed, links slower than both ports can do are amber, and both are listed above the map.

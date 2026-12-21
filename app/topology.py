@@ -129,6 +129,8 @@ def _match_endpoint(c: dict, pve: list[dict], hosts: dict[str, str], wanted: dic
     names = {str(c.get(k)).strip() for k in ("name", "hostname") if c.get(k)}
     low = {n.lower() for n in names}
     label = str(c.get("name") or c.get("hostname") or c.get("ip") or c.get("mac") or "?").strip()
+    # The two links of one machine can be named "Big NAS 4" and "Big-NAS-4": ignore case and punctuation.
+    same = re.sub(r"[\W_]+", "", label.lower()) or label
     for n in pve:
         if (n.get("ip") and n["ip"] in ips) or str(n.get("name") or "").lower() in low:
             return f"pve:{n['name']}", PROXMOX, n["name"], True
@@ -138,11 +140,11 @@ def _match_endpoint(c: dict, pve: list[dict], hosts: dict[str, str], wanted: dic
     for typ, host in hosts.items():
         if host and (host in ips or host.lower() in low):
             # A NAS found by address and its second link (same name, other address) are one machine.
-            return (f"name:{label.lower()}" if typ == NAS else f"host:{typ}"), typ, label, True
+            return (f"name:{same}" if typ == NAS else f"host:{typ}"), typ, label, True
     if any(_NAS_RE.search(n) for n in names):
-        return f"name:{label.lower()}", NAS, label, False
+        return f"name:{same}", NAS, label, False
     if any(_PC_RE.search(n) for n in names):
-        return f"name:{label.lower()}", PC, label, False
+        return f"name:{same}", PC, label, False
     return None
 
 
