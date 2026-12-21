@@ -386,3 +386,63 @@ async def fetch_task_log(cfg: dict, upid: str, known_nodes: set[str], lines: int
     return {"node": node, "type": status.get("type"), "id": status.get("id"), "user": status.get("user"),
             "status": status.get("status"), "exitstatus": status.get("exitstatus"),
             "start": status.get("starttime"), "lines_total": total, "lines": rows, "cause": explain(rows)}
+
+
+# ---------------------------------------------------------------- history from Proxmox's own RRD (2.0.0)
+# Proxmox keeps CPU, memory, disk and network per node and guest at falling resolution (hour, day, week,
+# month, year). Labsight reads it on demand instead of storing a copy.
+RRD_FIELDS = {
+    "node": {"cpu": ("CPU", "%"), "mem": ("Memory", "%"), "iowait": ("IO wait", "%"), "load": ("Load average", "load"),
+             "netin": ("Network in", "B/s"), "netout": ("Network out", "B/s")},
+    "guest": {"cpu": ("CPU", "%"), "mem": ("Memory", "%"), "netin": ("Network in", "B/s"),
+              "netout": ("Network out", "B/s"), "diskread": ("Disk read", "B/s"), "diskwrite": ("Disk write", "B/s")},
+}
+RRD_FRAMES = (("hour", 3600), ("day", 86400), ("week", 7 * 86400), ("month", 31 * 86400), ("year", 366 * 86400))
+_RRD_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+
+
+def rrd_frame(span: float) -> str:
+    return next((name for name, secs in RRD_FRAMES if span <= secs * 1.02), "year")
+
+
+def rrd_value(kind: str, field: str, row: dict) -> float | None:
+    """One RRD row turned into the value Labsight shows (percent for CPU and memory)."""
+    def num(k: str) -> float | None:
+        v = row.get(k)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else None
+
+    if field == "cpu":
+        v = num("cpu")
+        return v * 100 if v is not None else None
+    if field == "iowait":
+        v = num("iowait")
+        return v * 100 if v is not None else None
+    if field == "load":
+        return num("loadavg")
+    if field == "mem":
+        used, total = (num("memused"), num("memtotal")) if kind == "node" else (num("mem"), num("maxmem"))
+        return used / total * 100 if used is not None and total else None
+    return num(field)
+
+
+async def fetch_rrd(cfg: dict, kind: str, node: str, vmid: int | None = None, guest_type: str = "qemu",
+                    frame: str = "day") -> list[dict]:
+    """Raw RRD rows (time + fields) for a node or a guest, cached for a minute."""
+    require(cfg, "url", "token")
+    if not _NAME.match(node) or frame not in dict(RRD_FRAMES) or guest_type not in ("qemu", "lxc"):
+        raise ConnectorError("bad history request")
+    base = f"/api2/json/nodes/{node}"
+    path = f"{base}/rrddata" if kind == "node" else f"{base}/{guest_type}/{int(vmid or 0)}/rrddata"
+    key = f"{path}:{frame}"
+    hit = _RRD_CACHE.get(key)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    headers = {"Authorization": f"PVEAPIToken={cfg['token']}"}
+    async with client(cfg["url"], headers, cfg.get("verify_tls", True)) as c:
+        data = await get_json(c, path, timeframe=frame, cf="AVERAGE")
+    rows = [r for r in (data.get("data") or []) if isinstance(r, dict) and isinstance(r.get("time"), (int, float))]
+    if len(_RRD_CACHE) > 400:
+        _RRD_CACHE.clear()
+    _RRD_CACHE[key] = (time.time(), rows)
+    return rows

@@ -11,6 +11,8 @@ One self-hosted page for the whole lab: **Proxmox VE, Proxmox Backup Server, Por
 
 ![Topology: the network layer, with a blocked and a slow link](docs/screenshots/topology-network.png)
 
+![History: UPS load, CPU, datastore use and alert counts over 24 hours, with events marked](docs/screenshots/history-dark.png)
+
 | | |
 |---|---|
 | ![Topology: storage and replication](docs/screenshots/topology-storage.png) | ![VMs](docs/screenshots/vms-light.png) |
@@ -248,6 +250,7 @@ The device has to trust Caddy's local CA first (see above), or the browser won't
 |---|---|---|
 | Overview | Health summary, node gauges, services, alerts | all |
 | UniFi Network | Devices, clients, and a **Power** card for UniFi UPS units: battery, runtime, load, input/output voltage, self-test, safe-shutdown point and every outlet (battery-backed or surge-only). Alerts when the UPS is on battery (critical near the shutdown point), on a battery fault, above 80% load or when the monthly self-test is overdue. The Overview gets a UPS tile | UniFi Network API (same API key; the UPS data comes from the classic `stat/device` call) |
+| History | Charts over time for anything Labsight watches: node and guest CPU, memory and network (from Proxmox's own RRD), storage and datastore use, disk temperatures and wear, UPS battery and load, service and website response times, UniFi client count, running containers and alert counts. Ranges from 1 hour to 2 years, an events timeline (alerts, backups, migrations, power, updates, UniFi network events) drawn on the charts as markers, and a chart button on node cards, the VMs table, the UPS card and the Disks table. See [History](#history) | Proxmox RRD, plus Labsight's own `history.db` |
 | Topology | Four layers. **Network**: gateway, switches, access points and machines as a tree, with ports, speed and PoE; blocked (STP) and slow links stand out. **Compute**: cluster, nodes, VMs, CTs and Docker stacks with live meters. **Storage**: what lives on the NAS and on each node, and the replication between them. **Power**: UPS, outlets and PoE. Known link warnings can be hidden. A note under the map says what Labsight can't see, such as containers the Portainer user has no access to. Optional: `unifi.topology.endpoints`, `topology.nas_mounts`, `topology.power` | UniFi Network, Proxmox, Portainer, UNAS, PBS |
 | UniFi Protect | Cameras, sensors, lights, chimes, batteries | UniFi Protect API |
 | UniFi Drive | Pool health (RAID, cache, scrub) and every drive bay, plus share and datastore usage | UniFi Drive (same `unas:` data as the Disks page), Proxmox, PBS; falls back to the NAS status from UniFi Network |
@@ -311,6 +314,7 @@ What it never returns: IP or MAC addresses, client lists, internal URLs, notes, 
 - `GET /api/v1/task-log?upid=…&lines=150`: status and last lines of one Proxmox task. The UPID is validated strictly and must name a known node.
 - `GET /api/v1/network-events?hours=24&match=…&limit=200`: the UniFi Network system log (UniFi Network 9+; client connects, drops and roams, wired port changes, admin access), rendered from names only. **Off unless `api.network_events: true`**: Wi-Fi drops include cameras and doorbells.
 - `GET /api/v1/topology?layer=network|compute|storage|power`: one layer of the Topology map as names, links and states. No addresses; clients are only a count per device.
+- `GET /api/v1/history/metrics`, `GET /api/v1/history?keys=…&range=24h` (or `start`/`end` in Unix seconds) and `GET /api/v1/events?range=7d&kinds=…`: the History data, at most 12 series and 800 points each. Security events need `api.include_security`, network events need `api.network_events`.
 
 Free text from other systems (task logs, events, replication errors) has IP addresses, MAC addresses and URLs replaced before it leaves Labsight.
 
@@ -432,9 +436,15 @@ git pull && docker compose pull && docker compose up -d
 
 Without that line Compose would start a new `labsight` project with empty volumes (a new CA that devices don't trust yet, default layout). Your `.env`, `config/` and `notes/` are not affected either way. GitHub redirects the old repository URL, but you can point git at the new one: `git remote set-url origin https://github.com/ojplayerone/labsight.git` (or your SSH alias).
 
+## History
+
+Labsight keeps its own history in `history.db` (SQLite) in the `dash_data` volume: every sample for 7 days, 5-minute averages with min and max for 90 days, hourly averages for 2 years, and no more than 500 MB (the oldest data goes first, and an alert says so). Keys and labels are names only; event text has addresses removed. Node and guest CPU, memory and network are read from Proxmox's RRD instead, so they go back as far as Proxmox keeps them, even before Labsight was installed.
+
+Housekeeping runs by itself: rollups every hour, a consistent copy to `history-backup.db` at 00:45 (back up that file, not the live one) and a VACUUM at 03:30. A damaged `history.db` is moved aside on start and a new one begins. Tune or turn it off with the `history:` block (see the example); `history: {enabled: false}` stops recording but keeps the Proxmox charts.
+
 ## Backup
 
-Back up `.env`, `config/`, `notes/`, the `caddy_data` volume and the `dash_data` volume (2FA, passkeys, layout, alert state):
+Back up `.env`, `config/`, `notes/`, the `caddy_data` volume and the `dash_data` volume (2FA, passkeys, layout, alert state, and `history-backup.db`):
 ```bash
 docker run --rm -v labsight_caddy_data:/d -v "$PWD":/b alpine tar czf /b/caddy_data.tgz -C /d .
 ```

@@ -46,6 +46,7 @@ portainer:                                # one entry per Portainer instance
     url: https://192.168.1.50:9443
     api_key: ${PORTAINER1_API_KEY}
 #    guest: docker-host                    # only if Topology can't tell which VM / CT this is
+#    expected_hidden: 1                    # containers this user isn't meant to see (no Topology note for these)
     verify_tls: false
   - name: web-host
     url: https://192.168.1.51:9443
@@ -113,6 +114,18 @@ api:                                      # optional read-only API for labsight-
   network_events: false                   # true opens /api/v1/network-events (UniFi client connects/drops/roams,
                                           # by name, no addresses). Shows when Wi-Fi cameras drop: opt in knowingly
                                           # the token itself is DASH_API_TOKEN in .env
+
+# History page and chart buttons (2.0.0). On by default; Proxmox CPU, memory and network come from
+# Proxmox's own RRD, everything else is sampled into dash_data/history.db (names only, no addresses).
+#history:
+#  enabled: true
+#  sample_seconds: 60                     # how often Labsight records a sample
+#  raw_days: 7                            # every sample
+#  five_min_days: 90                      # then 5-minute averages (with min and max)
+#  hourly_days: 730                       # then hourly averages
+#  max_mb: 500                            # oldest data goes first above this size
+#  network_events: true                   # UniFi drops, restarts and upgrades on the timeline (the machine API
+#                                         # still only shows them with api.network_events: true)
 
 mcp:                                      # optional: labsight-mcp audit counts (README → MCP)
   url: http://mcp:8765                    # labsight-mcp on the Docker network

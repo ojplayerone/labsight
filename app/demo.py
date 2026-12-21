@@ -455,3 +455,96 @@ def network_events() -> list[dict]:
                      "subcategory": "MONITORING_WIFI", "severity": "LOW", "title": title, "text": text,
                      "client": client})
     return rows
+
+
+# ---------------------------------------------------------------- history (2.0.0): 30 made-up days
+def _shape(seed: float, t: float, base: float, amp: float, noise: float = 0.0) -> float:
+    """Daily rhythm plus a slower wobble, deterministic per seed so screenshots don't jump around."""
+    day = math.sin((t / 86400 + seed) * 2 * math.pi)
+    week = math.sin((t / 604800 + seed * 3) * 2 * math.pi)
+    jitter = math.sin(t / 997 + seed * 7) * math.sin(t / 313 + seed)
+    return base + amp * (0.7 * day + 0.3 * week) + noise * jitter
+
+
+def history_value(key: str, unit: str, now_value: float, t: float) -> float:
+    """A believable past value for a metric, ending at today's demo value: storage grows, the rest wobbles."""
+    seed = sum(map(ord, key)) % 23
+    age_days = (time.time() - t) / 86400
+    if unit == "bool":
+        return 0.0 if key.startswith("service/") and seed % 5 == 0 and 4.30 < age_days < 4.33 else now_value
+    if key.endswith("/used_pct"):
+        return max(0.0, now_value - age_days * (0.05 + seed % 4 * 0.12) + _shape(seed, t, 0, 0.2))
+    if key.endswith("/used"):
+        return max(0.0, now_value * (1 - age_days * 0.006))
+    if key.endswith("/wear"):
+        return max(0.0, now_value - age_days * 0.01)
+    if unit == "count":
+        return float(max(0, round(_shape(seed, t, now_value, now_value * 0.12 if now_value > 5 else 0))))
+    if key.endswith("/battery"):
+        return now_value
+    if unit == "%":
+        return max(0.0, min(100.0, _shape(seed, t, now_value, 2, 1)))
+    if key.startswith("alerts/"):
+        return 1.0 if key.endswith("warning") and 9.2 < age_days < 9.6 else 0.0
+    return max(0.0, _shape(seed, t, now_value, abs(now_value) * 0.08, abs(now_value) * 0.03))
+
+
+def history_events(now: float) -> list[dict]:
+    day = 86400
+    out = []
+    for d in range(30):
+        t = now - d * day
+        start = t - t % day + 3600            # 01:00 UTC
+        out.append({"ts": start + 900, "kind": "backup", "level": "info", "text": "Backup: all guests on pve1, pve2, pve3",
+                    "ref": f"demo:backup:{d}"})
+    out += [
+        {"ts": now - 4.32 * day, "kind": "alert", "level": "critical", "text": "Alert: Media is down", "ref": "demo:a1"},
+        {"ts": now - 4.30 * day, "kind": "alert", "level": "ok", "text": "Cleared: Media is down", "ref": "demo:a2"},
+        {"ts": now - 6.5 * day, "kind": "migration", "level": "info", "text": "Migrated: webhost on pve3", "ref": "demo:m1"},
+        {"ts": now - 6.49 * day, "kind": "power", "level": "info", "text": "Rebooted: pve2 (kernel update)", "ref": "demo:p1"},
+        {"ts": now - 9.6 * day, "kind": "alert", "level": "warning", "text": "Alert: pve1 nvme0n1 at 71 °C", "ref": "demo:a3"},
+        {"ts": now - 9.2 * day, "kind": "alert", "level": "ok", "text": "Cleared: pve1 nvme0n1 at 71 °C", "ref": "demo:a4"},
+        {"ts": now - 2.1 * day, "kind": "network", "level": "warning",
+         "text": "Front Doorbell disconnected from Cameras. Last connected to AP Hall.", "ref": "demo:n1"},
+        {"ts": now - 2.09 * day, "kind": "update", "level": "info", "text": "Packages upgraded on pve1", "ref": "demo:u1"},
+        {"ts": now - 0.2 * day, "kind": "power", "level": "info", "text": "Started: photos on pve2", "ref": "demo:p2"},
+    ]
+    return out
+
+
+def seed_history(store, current: list[tuple], days: int = 30) -> None:  # noqa: ANN001 (history.Store)
+    """Fill an empty demo database with 5-minute samples for `days`, for the same metrics the recorder sees
+    in demo mode (current: history.samples() on the demo data), rolled up like real data."""
+    if store.meta("demo_seeded") or not current:
+        return
+    now = time.time()
+    start = now - days * 86400
+    first = start - start % 300
+    times = [first + i * 300 for i in range(int((now - 300 - first) // 300))]
+    store.write_many((t, [(k, label, unit, grp, history_value(k, unit, v, t)) for k, label, unit, grp, v in current])
+                     for t in times)
+    store.rollup(now, since=start)
+    store.add_events(history_events(now))
+    store.meta("demo_seeded", str(int(now)))
+
+
+def rrd(kind: str, name: str, frame: str) -> list[dict]:
+    """Proxmox-style RRD rows for a demo node or guest."""
+    span = {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 31 * 86400, "year": 366 * 86400}[frame]
+    step = span / 70
+    now = time.time()
+    seed = sum(map(ord, name)) % 17
+    rows = []
+    for i in range(70):
+        t = now - span + i * step
+        cpu = max(0.005, min(0.95, _shape(seed, t, 0.12 if kind == "node" else 0.06, 0.06, 0.04)))
+        net = max(0.0, _shape(seed + 1, t, 2.5e6, 1.5e6, 0.8e6))
+        row = {"time": int(t), "cpu": cpu, "netin": net, "netout": net * 0.6}
+        if kind == "node":
+            row |= {"memused": _shape(seed + 2, t, 0.45, 0.05, 0.01) * 64 * GB, "memtotal": 64 * GB,
+                    "loadavg": cpu * 20, "iowait": cpu / 20}
+        else:
+            row |= {"mem": _shape(seed + 2, t, 0.55, 0.08, 0.02) * 8 * GB, "maxmem": 8 * GB,
+                    "diskread": net * 0.3, "diskwrite": net * 0.5}
+        rows.append(row)
+    return rows

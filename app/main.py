@@ -25,6 +25,7 @@ from . import (
     alerting,
     auth,
     demo,
+    history,
     reminders,
     summary,
     topology,
@@ -44,7 +45,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.24.0"
+VERSION = "2.0.0"
 
 problems = settings.validate()
 if problems:
@@ -57,10 +58,15 @@ REFRESH = max(10, int(lab.get("refresh_seconds", 30)))
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    task = asyncio.create_task(_notify_loop()) if notifier else None
+    tasks = [asyncio.create_task(_notify_loop())] if notifier else []
+    if history_store:
+        tasks.append(asyncio.create_task(_history_loop()))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
+    for task in tasks:   # let them finish, so nothing (like the refresh lock) is left held
+        with contextlib.suppress(BaseException):
+            await task
 
 
 app = FastAPI(title="Labsight", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
@@ -69,7 +75,8 @@ app = FastAPI(title="Labsight", docs_url=None, redoc_url=None, openapi_url=None,
 # ---------------------------------------------------------------- security headers
 PUSH_PATH = "/api/push/homeassistant"
 API_PATH = "/api/v1/summary"   # read-only machine API, own bearer token (see app/summary.py)
-API_PATHS = (API_PATH, "/api/v1/task-log", "/api/v1/network-events", "/api/v1/topology")   # all GET-only, same token
+API_PATHS = (API_PATH, "/api/v1/task-log", "/api/v1/network-events", "/api/v1/topology",
+             "/api/v1/history", "/api/v1/history/metrics", "/api/v1/events")   # all GET-only, same token
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -287,7 +294,16 @@ TTL = {
     "protect": max(REFRESH, int((lab.get("protect") or {}).get("refresh_seconds", 60)
                                 if isinstance(lab.get("protect"), dict) else 60)),
 }
-_lock = asyncio.Lock()
+_locks: dict[int, asyncio.Lock] = {}
+
+
+def _refresh_lock() -> asyncio.Lock:
+    """One refresh at a time. A lock per event loop: tests start several; the app runs one."""
+    loop = id(asyncio.get_running_loop())
+    if loop not in _locks:
+        _locks.clear()
+        _locks[loop] = asyncio.Lock()
+    return _locks[loop]
 
 
 async def _run(name: str, fn: SourceFn) -> dict[str, Any]:
@@ -307,7 +323,7 @@ async def _run(name: str, fn: SourceFn) -> dict[str, Any]:
 
 
 async def _refresh(force: bool = False) -> None:
-    async with _lock:
+    async with _refresh_lock():
         now = time.time()
         off = _off_sources()
         for n in off:
@@ -497,6 +513,11 @@ def _alerts() -> list[dict]:
         # key: a stable name for alerts whose text changes (ages, counts, percentages).
         out.append({"id": alerting.alert_id(source, key or text), "level": level, "source": source, "text": text})
 
+    if history_store and history_store.status.get("trimmed"):
+        add("info", "history", f"History is at its size limit ({history_cfg['max_mb']} MB): the oldest detail is "
+            "being trimmed. Raise history.max_mb or shorten raw_days in config.yaml.", "size-cap")
+    if history_store and history_store.status.get("error"):
+        add("warning", "history", f"History can't be written: {history_store.status['error']}", "write")
     for name, entry in _cache.items():
         if not entry.get("ok"):
             level = "warning" if name.endswith("_updates") else "critical"
@@ -720,6 +741,8 @@ async def data(force: bool = False) -> dict:
         **_alert_view(),
         "reminders": _reminders(),
         "updates": _updates(),
+        "history": {"enabled": bool(history_store), **(history_store.status if history_store else {}),
+                    "sample_seconds": history_cfg["sample_seconds"] if history_cfg else None},
     }
 
 
@@ -773,7 +796,8 @@ async def topology_map(layer: Literal["network", "compute", "storage", "power"] 
             _network_map(), uf.get("ups"), demo.POWER if settings.demo else topology_power.power_config(
                 cfg.get("power") if isinstance(cfg, dict) else None), _alerts())}
     if layer == "compute":
-        conf = [{"name": p.get("name"), "host": topology.host_of(p.get("url")), "guest": p.get("guest")}
+        conf = [{"name": p.get("name"), "host": topology.host_of(p.get("url")), "guest": p.get("guest"),
+                 "expected_hidden": p.get("expected_hidden")}
                 for p in lab.get("portainer") or [] if isinstance(p, dict)]
         return {**base, **topology_layers.compute(
             px, docker=data("portainer").get("instances"), docker_hosts=conf, sta=raw.get("clients"),
@@ -896,6 +920,240 @@ async def _notify_loop() -> None:
         await asyncio.sleep(REFRESH)
 
 
+# ---------------------------------------------------------------- history (2.0.0, see app/history.py)
+history_cfg = history.config(lab.get("history"))
+history_store: history.Store | None = None
+if history_cfg:
+    try:
+        history_store = history.Store(DATA_DIR / "history.db", history_cfg)
+    except Exception as exc:  # history must never stop the dashboard
+        log.error("history: can't open %s: %s", DATA_DIR / "history.db", exc)
+        history_cfg = None
+
+
+async def _history_upkeep(now: float, last: dict) -> None:
+    """Hourly rollup and retention; nightly a consistent copy (00:45, before the usual 01:00 backups) and a VACUUM
+    (03:30, after them). Times are the container's local time."""
+    assert history_store
+    hour = time.localtime(now)
+    if now - last.get("rollup", 0) >= 3600:
+        await asyncio.to_thread(history_store.rollup, now)
+        await asyncio.to_thread(history_store.prune, now)
+        await asyncio.to_thread(history_store.refresh_status)
+        last["rollup"] = now
+    day = time.strftime("%Y-%m-%d", hour)
+    if (hour.tm_hour, hour.tm_min) >= (0, 45) and last.get("backup") != day:
+        await asyncio.to_thread(history_store.backup, DATA_DIR / "history-backup.db")
+        last["backup"] = day
+    if (hour.tm_hour, hour.tm_min) >= (3, 30) and last.get("vacuum") != day:
+        await asyncio.to_thread(history_store.vacuum)
+        last["vacuum"] = day
+
+
+async def _history_loop() -> None:
+    """Sample the lab into history.db every history.sample_seconds, whether or not anyone has the page open."""
+    assert history_store and history_cfg
+    if settings.demo:
+        await _refresh(True)
+        await asyncio.to_thread(demo.seed_history, history_store,
+                                history.samples(_cache, {}) + history.alert_counts(_alerts()))
+    done: dict[str, float] = {}
+    try:
+        before = json.loads(history_store.meta("alerts") or "{}")
+    except ValueError:
+        before = {}
+    last: dict = {"rollup": 0, "net": 0}
+    # Don't redo tonight's copy or VACUUM after a restart.
+    for k in ("backup", "vacuum"):
+        last[k] = history_store.meta(f"last_{k}")
+    while True:
+        try:
+            await _refresh(False)
+            now = time.time()
+            rows = history.samples(_cache, done)
+            events: list[dict] = []
+            if _ready():
+                current = _alerts()
+                rows += history.alert_counts(current)
+                new, before = history.alert_events(current, before, now)
+                events += new
+                await asyncio.to_thread(history_store.meta, "alerts", json.dumps(before))
+            if not settings.demo:   # demo tasks are made up fresh on every call; seed_history has its own
+                events += history.task_events((_cache.get("proxmox") or {}).get("data") or {})
+            if (history_cfg.get("network_events") and lab.get("unifi") and not settings.demo
+                    and now - last["net"] >= 600):
+                last["net"] = now
+                try:
+                    events += history.network_events(await unifi.fetch_events(lab["unifi"], 0.25))
+                except ConnectorError as exc:
+                    log.info("history: no network events this time (%s)", exc)
+            await asyncio.to_thread(history_store.write, rows, now)
+            await asyncio.to_thread(history_store.add_events, events)
+            history_store.status["error"] = None
+            before_marks = (last.get("backup"), last.get("vacuum"))
+            await _history_upkeep(now, last)
+            for k, old in zip(("backup", "vacuum"), before_marks, strict=True):
+                if last.get(k) != old:
+                    await asyncio.to_thread(history_store.meta, f"last_{k}", str(last[k]))
+        except Exception as exc:  # the loop must survive anything
+            history_store.status["error"] = type(exc).__name__
+            log.exception("history loop")
+        await asyncio.sleep(history_cfg["sample_seconds"])
+
+
+def _range(range_: str, start: float | None, end: float | None) -> tuple[float, float]:
+    now = time.time()
+    end = min(now, end) if end else now
+    if start is None:
+        start = end - history.RANGES.get(range_, 86400)
+    if end - start > history.RANGES["2y"] or end <= start:
+        raise HTTPException(400, "range must be positive and at most two years")
+    return start, end
+
+
+def _pve_metrics() -> list[dict]:
+    """The node and guest charts Proxmox can draw from its own RRD (nothing stored by Labsight)."""
+    px = (_cache.get("proxmox") or {}).get("data") or {}
+    out = []
+    for n in px.get("nodes", []):
+        for field, (label, unit) in proxmox.RRD_FIELDS["node"].items():
+            out.append({"key": f"pve/node/{n['name']}/{field}", "label": f"{n['name']} {label}",
+                        "unit": unit, "group": "Proxmox nodes", "source": "proxmox"})
+    for g in px.get("guests", []):
+        for field, (label, unit) in proxmox.RRD_FIELDS["guest"].items():
+            name = g.get("name") or g["vmid"]
+            out.append({"key": f"pve/guest/{g['vmid']}/{field}", "label": f"{name} {label}",
+                        "unit": unit, "group": "Proxmox guests", "source": "proxmox"})
+    return out
+
+
+async def _pve_series(keys: list[str], start: float, end: float) -> list[dict]:
+    px = (_cache.get("proxmox") or {}).get("data") or {}
+    guests = {str(g.get("vmid")): g for g in px.get("guests", [])}
+    nodes = {n.get("name") for n in px.get("nodes", [])}
+    frame = proxmox.rrd_frame(time.time() - start)
+    meta = {m["key"]: m for m in _pve_metrics()}
+    wanted: dict[tuple, list[tuple[str, str]]] = {}
+    for key in keys:
+        parts = key.split("/")
+        if len(parts) != 4 or key not in meta:
+            continue
+        _, kind, ident, field = parts
+        if kind == "node" and ident in nodes:
+            wanted.setdefault(("node", ident, None, "qemu"), []).append((key, field))
+        elif kind == "guest" and ident in guests:
+            g = guests[ident]
+            wanted.setdefault(("guest", g.get("node"), int(ident), "lxc" if g.get("type") == "CT" else "qemu"),
+                              []).append((key, field))
+
+    async def one(spec: tuple, fields: list[tuple[str, str]]) -> list[dict]:
+        kind, node, vmid, gtype = spec
+        try:
+            rows = (demo.rrd(kind, str(vmid or node), frame) if settings.demo else
+                    await proxmox.fetch_rrd(lab["proxmox"], kind, node, vmid, gtype, frame))
+        except ConnectorError as exc:
+            return [{**meta[k], "points": [], "error": str(exc)} for k, _ in fields]
+        out = []
+        for k, field in fields:
+            pts = [[int(r["time"]), round(v, 3), None, None] for r in rows
+                   if start <= r["time"] <= end and (v := proxmox.rrd_value(kind, field, r)) is not None]
+            out.append({**meta[k], "points": pts})
+        return out
+
+    if not wanted or not (settings.demo or lab.get("proxmox")):
+        return []
+    parts = await asyncio.gather(*(one(spec, f) for spec, f in wanted.items()))
+    return [x for p in parts for x in p]
+
+
+async def _history(keys: list[str], start: float, end: float) -> dict:
+    keys = list(dict.fromkeys(k for k in keys if k))[:12]
+    pve = [k for k in keys if k.startswith("pve/node/") or k.startswith("pve/guest/")]
+    own = [k for k in keys if k not in pve]
+    local = await asyncio.to_thread(history_store.series, own, start, end) if history_store and own else {"series": []}
+    series = local["series"] + await _pve_series(pve, start, end)
+    order = {k: i for i, k in enumerate(keys)}
+    series.sort(key=lambda x: order.get(x["key"], 99))
+    for x in series:
+        x["label"] = redact(x["label"], 120)
+    return {"from": int(start), "to": int(end), "step": local.get("step"), "series": series}
+
+
+def _split_keys(keys: str) -> list[str]:
+    return [k.strip() for k in keys.split(",") if k.strip()][:12]
+
+
+@app.get("/api/history/metrics")
+async def history_metrics() -> dict:
+    await _refresh(False)
+    own = await asyncio.to_thread(history_store.metrics) if history_store else []
+    return {"enabled": bool(history_store), "metrics": own + _pve_metrics(),
+            "status": history_store.status if history_store else None}
+
+
+@app.get("/api/history")
+async def history_series(keys: str = "", range: str = "24h", start: float | None = None,  # noqa: A002
+                         end: float | None = None) -> dict:
+    s, e = _range(range, start, end)
+    return await _history(_split_keys(keys), s, e)
+
+
+@app.get("/api/events")
+async def history_events(range: str = "24h", start: float | None = None, end: float | None = None,  # noqa: A002
+                         kinds: str = "") -> dict:
+    s, e = _range(range, start, end)
+    if not history_store:
+        return {"events": [], "enabled": False}
+    k = [x for x in kinds.split(",") if x] or None
+    return {"enabled": True, "events": await asyncio.to_thread(history_store.events, s, e, k)}
+
+
+def _api_kinds(kinds: str) -> list[str]:
+    cfg = lab.get("api") or {}
+    allowed = [k for k in history.EVENT_KINDS
+               if k not in history.PRIVATE_KINDS or cfg.get(history.PRIVATE_KINDS[k])]
+    asked = [x for x in kinds.split(",") if x]
+    return [k for k in (asked or allowed) if k in allowed]
+
+
+@app.get("/api/v1/history/metrics")
+async def api_history_metrics(request: Request) -> Response:
+    """Which metrics have history (names, units, groups). Same token and gate as the summary."""
+    if refused := await _api_refused(request):
+        return refused
+    return JSONResponse(await history_metrics())
+
+
+@app.get("/api/v1/history")
+async def api_history(request: Request, keys: str = "", range: str = "24h",  # noqa: A002
+                      start: float | None = None, end: float | None = None) -> Response:
+    """Up to 12 metrics over a time range, at most ~800 points each: [time, average, min, max]."""
+    if refused := await _api_refused(request):
+        return refused
+    try:
+        s, e = _range(range, start, end)
+    except HTTPException as exc:
+        return JSONResponse({"detail": exc.detail}, status_code=400)
+    return JSONResponse(await _history(_split_keys(keys), s, e))
+
+
+@app.get("/api/v1/events")
+async def api_events(request: Request, range: str = "24h", start: float | None = None,  # noqa: A002
+                     end: float | None = None, kinds: str = "", limit: int = 200) -> Response:
+    """The event timeline (alerts, backups, migrations, power, updates; network and security events only when
+    api.network_events / api.include_security allow them), newest first."""
+    if refused := await _api_refused(request):
+        return refused
+    try:
+        s, e = _range(range, start, end)
+    except HTTPException as exc:
+        return JSONResponse({"detail": exc.detail}, status_code=400)
+    if not history_store:
+        return JSONResponse({"enabled": False, "events": []})
+    rows = await asyncio.to_thread(history_store.events, s, e, _api_kinds(kinds), max(1, min(int(limit), 500)))
+    return JSONResponse({"enabled": True, "events": [{**x, "text": redact(x["text"], 200)} for x in rows]})
+
+
 class MuteBody(BaseModel):
     hours: float = 4
 
@@ -975,7 +1233,7 @@ async def set_layout(body: LayoutBody) -> dict:
 SIDEBAR_FILE = DATA_DIR / "sidebar.json"
 # Pages that can be placed in groups. Until 1.9.0 network/protect/drive sat under a "unifi" parent;
 # old saved layouts are migrated in _clean_sidebar (the parent is replaced by its pages in place).
-PAGES = ("overview", "network", "topology", "protect", "drive", "compute", "vms", "containers", "backups",
+PAGES = ("overview", "history", "network", "topology", "protect", "drive", "compute", "vms", "containers", "backups",
          "github", "websites", "home", "mcp", "services", "notes")
 UNIFI_PAGES = ("network", "protect", "drive")
 # Sources a page owns: turning the page "off" stops polling these (no data, alerts or updates).

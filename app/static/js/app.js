@@ -1,5 +1,6 @@
 import { icon, hasIcon } from "./icons.js";
 import { signOutReason, startIdleWatch } from "./idle.js";
+import { createCharts } from "./charts.js";
 import { createTopology } from "./topology.js";
 import { cancelled, createPasskey, passkeysSupported } from "./webauthn.js";
 
@@ -60,6 +61,7 @@ const pill = (text, cls) => h("span", { class: `pill ${cls ?? stateClass(text)}`
 /* ============================================================ state */
 const VIEWS = [
   { id: "overview", label: "Overview", icon: "overview", group: "Dashboard" },
+  { id: "history", label: "History", icon: "chart", group: "Dashboard" },
   { id: "network", label: "UniFi Network", icon: "network", group: "Infrastructure", src: ["unifi"] },
   { id: "topology", label: "Topology", icon: "topology", group: "Infrastructure", src: [] },
   { id: "protect", label: "UniFi Protect", icon: "camera", group: "Infrastructure", src: ["protect"] },
@@ -1034,7 +1036,8 @@ function nodeCard(n, guests) {
   const mine = guests.filter((g) => g.node === n.name);
   return h("div", { class: "card" },
     h("div", { class: "node-head" }, h("span", { class: `dot ${online ? "ok" : "crit"}` }),
-      h("span", { class: "name", text: n.name }), h("span", { class: "right" }, pill(n.status))),
+      h("span", { class: "name", text: n.name }), h("span", { class: "right" },
+        hist.button(n.name, ["cpu", "mem", "netin", "netout"].map((f) => `pve/node/${n.name}/${f}`), ""), pill(n.status))),
     h("div", { class: "node-body" },
       h("div", { class: "rings" }, ring(n.cpu, "CPU"), ring(frac(n.mem, n.maxmem), "RAM")),
       h("div", { class: "spark-wrap" }, h("div", { class: "tiny muted", text: "CPU trend" }), spark(state.history[n.name] || []))),
@@ -1171,7 +1174,8 @@ function disksSection(title = "Disks") {
     return n ? pill(String(n), "crit") : h("span", { class: "muted", text: "0" });
   };
   const temp = (t) => (typeof t === "number" ? h("span", { class: t >= 70 ? "t-crit" : t >= 60 ? "t-warn" : "", text: `${t} °C` }) : "–");
-  const rows = list.map((d) => d.error ? [d.node, h("span", { class: "muted", text: d.error }), "", "", "", "", "", "", ""] : [
+  const diskKey = (d) => `disk/${d.node}/${String(d.dev || d.serial || "disk").replace(/^\/dev\//, "")}`;
+  const rows = list.map((d) => d.error ? [d.node, h("span", { class: "muted", text: d.error }), "", "", "", "", "", "", "", ""] : [
     d.node,
     h("div", { class: "disk-name" }, h("b", { text: d.model || d.type }), h("small", { class: "mono", text: `${d.dev} · ${bytes(d.size)}` })),
     d.used_for || "–",
@@ -1181,9 +1185,10 @@ function disksSection(title = "Disks") {
     powerOn(d.power_on_hours),
     num(d.unsafe_shutdowns),
     errs(d),
+    hist.button(`${d.node} ${d.model || d.dev}`, [`${diskKey(d)}/temp`, `${diskKey(d)}/wear`], ""),
   ]);
   return section(title, entry.ok === false ? "can't read S.M.A.R.T." : problems ? `${problems} need attention` : `${list.length} healthy · S.M.A.R.T.`,
-    h("div", { class: "card flush" }, table(["Node", "Disk", "Used for", "Health", "Life used", "Temp", "Power-on", "Unsafe shutdowns", "Errors"],
+    h("div", { class: "card flush" }, table(["Node", "Disk", "Used for", "Health", "Life used", "Temp", "Power-on", "Unsafe shutdowns", "Errors", ""],
       rows, entry.ok === false ? `Can't read disk health: ${entry.error}` : "No physical disks reported")));
 }
 
@@ -1433,7 +1438,7 @@ VIEW_FN.vms = () => {
       kpi({ ico: "layers", tone: "teal", label: "RAM assigned", value: bytes(ram), foot: `${bytes(px.nodes.reduce((s, n) => s + n.maxmem, 0))} in the cluster` })),
     section("Guests", `${run(px.guests)} of ${px.guests.length} running`,
       h("div", { class: "toolbar" }, searchBox("guests", "Filter by ID, name or node…"), seg),
-      h("div", { class: "card flush mt" }, table(["ID", "Name", "Node", "Status", "HA", "CPU", "Memory", "Disk I/O", "Network", "Uptime", "Last backup"], list.map((g) => {
+      h("div", { class: "card flush mt" }, table(["ID", "Name", "Node", "Status", "HA", "CPU", "Memory", "Disk I/O", "Network", "Uptime", "Last backup", ""], list.map((g) => {
         const lb = lastBackup[String(g.vmid)];
         const old = lb && Date.now() / 1000 - lb > 26 * 3600;
         return [
@@ -1444,6 +1449,7 @@ VIEW_FN.vms = () => {
           ioPair(g.diskread_bps, g.diskwrite_bps, "read", "write"), ioPair(g.netin_bps, g.netout_bps, "in", "out"),
           h("td", { class: "num", text: dur(g.uptime) }),
           lb ? h("span", { class: old ? "pill warn plain" : "muted" , text: ago(lb) }) : h("span", { class: "muted", text: "–" }),
+          hist.button(g.name || `${g.type} ${g.vmid}`, ["cpu", "mem", "diskread", "diskwrite", "netin", "netout"].map((f) => `pve/guest/${g.vmid}/${f}`), ""),
         ];
       }), "No guests match the filter")),
       limitsNote("guest")),
@@ -1837,7 +1843,7 @@ function upsCard(u) {
   return h("div", { class: `card ups-card${u.on_battery ? " ups-alarm" : ""}` },
     h("div", { class: "dev" }, h("div", { class: "dev-ico" }, icon("battery")),
       h("div", {}, h("div", { class: "dev-name", text: u.name }), h("div", { class: "dev-meta", text: `${u.model === "USWDA26" ? "UPS 2U" : u.model || "UPS"}${u.firmware ? ` · ${u.firmware}` : ""}` })),
-      h("span", { class: "grow" }), status),
+      h("span", { class: "grow" }), hist.button(u.name, ["battery", "runtime", "load", "input_v"].map((f) => `ups/${u.name}/${f}`), ""), status),
     h("div", { class: "ups-body mt" },
       r,
       h("div", { class: "ups-main" },
@@ -2274,6 +2280,15 @@ VIEW_FN.notes = () => {
 // data, the alerts and the page names) plus the text of the notes (server-side, /api/notes?q=).
 // Press "/" or Ctrl/Cmd+K to focus it; arrows + Enter to pick; Esc to close.
 /* ---------------------------------------------------------- Topology (js/topology.js) */
+const hist = createCharts({ h, bytes, ago });
+VIEW_FN.history = () => {
+  const s = state.data?.history || {};
+  const since = s.oldest ? new Date(s.oldest * 1000).toLocaleDateString() : null;
+  const line = !s.enabled ? "Labsight isn't recording (history: false in config.yaml). Proxmox charts still work."
+    : s.error ? `Recording problem: ${s.error}`
+      : `Recording every ${state.data?.history?.sample_seconds || 60} s · ${s.metrics ?? 0} metrics · ${s.size_mb ?? 0} of ${s.max_mb ?? "?"} MB${since ? ` · since ${since}` : ""}. Proxmox node and guest charts come from Proxmox itself.`;
+  return [hist.page(h("p", { class: "tiny muted mt", text: line }))];
+};
 const topo = createTopology({ h, dur, ago, bytes, ipText, pill,
   post: (url, body) => fetch(url, { method: "POST", credentials: "same-origin", headers: jsonHeaders, body: JSON.stringify(body) }),
   onSignedOut: () => location.replace(`/login?reason=${signOutReason()}`),
@@ -2474,6 +2489,8 @@ function render() {
     $("content").replaceChildren(h("div", { class: "grid g-kpi" }, [1, 2, 3, 4, 5, 6].map(() => h("div", { class: "skel", style: { height: "118px" } }))));
     return;
   }
+  // History keeps its picks and charts: redraw in place (at most once a minute).
+  if (state.view === "history" && !state.editing && hist.mounted()) { hist.refresh(); return; }
   // The map keeps its zoom, position and open panel: refresh it in place.
   if (state.view === "topology" && !state.editing && (src("unifi") || src("proxmox")) && topo.mounted()) { topo.refresh(); return; }
   const active = document.activeElement;

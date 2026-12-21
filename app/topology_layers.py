@@ -225,9 +225,11 @@ def compute(px: dict, *, docker: list[dict] | None = None, docker_hosts: list[di
         hosts[name] = nid
         if inst.get("error"):
             continue                                       # already an alert
-        if inst.get("hidden"):
-            notes.append(f"{name}: Portainer counts {plural(inst['hidden'], 'more container')} than its user may see. "
-                         "Give that user access to them in Portainer (Access control) to show them here.")
+        unexpected = int(inst.get("hidden") or 0) - int(conf.get("expected_hidden") or 0)
+        if unexpected > 0:
+            notes.append(f"{name}: Portainer counts {plural(unexpected, 'more container')} than its user may see. "
+                         "Give that user access to them in Portainer (Access control) to show them here, "
+                         "or set `expected_hidden:` for this host under `portainer:` if that's on purpose.")
         for host in inst.get("hosts") or []:
             stacks: dict[str, list[dict]] = {}
             for c in host.get("containers") or []:

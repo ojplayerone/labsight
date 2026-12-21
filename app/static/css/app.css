@@ -881,3 +881,43 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
     padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .topo-panel .icon-btn { min-width: 40px; min-height: 40px; }
 }
+
+/* ============================================================ history (2.0.0) */
+.hist-btn { padding: 3px 8px; gap: 4px; font-size: 12px; }
+.hist-btn svg { width: 14px; height: 14px; }
+.hist-modal { position: fixed; inset: 0; z-index: 50; background: rgba(3, 7, 18, .6); backdrop-filter: blur(5px); display: grid; place-items: center; padding: 24px; animation: rise .2s var(--ease); }
+.hist-box { width: min(1100px, 100%); max-height: calc(100vh - 48px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-lg); }
+.hist-box-body { padding: 14px 16px 16px; }
+.hist-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.hist-ranges button { min-width: 44px; }
+.hist-chart + .hist-chart { margin-top: 14px; }
+.hist-unit { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
+.hist-plot { min-height: 120px; }
+.hist-skel { height: 220px; border-radius: 12px; }
+.hist-foot { margin-top: 8px; }
+.hist-layout { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 16px; align-items: start; }
+.hist-main { display: grid; gap: 16px; min-width: 0; }
+.hist-picker { position: sticky; top: 76px; max-height: calc(100vh - 100px); display: flex; flex-direction: column; gap: 8px; }
+.hist-picker .search { width: 100%; }
+.hist-list { overflow: auto; min-height: 0; margin: 0 -6px; padding: 0 6px; }
+.hist-group { text-transform: uppercase; letter-spacing: .06em; padding: 10px 2px 4px; }
+.hist-item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.hist-item:hover { background: var(--surface-2); }
+.hist-item.on { background: var(--accent-soft); }
+.hist-events .row { margin: 4px 0 10px; }
+.hist-event-list { display: grid; gap: 2px; max-height: 420px; overflow: auto; }
+.hist-event { display: grid; grid-template-columns: auto 92px auto 1fr; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.hist-event:last-child { border-bottom: 0; }
+.uplot, .uplot .u-legend { font-family: inherit; color: var(--text-2); }
+.uplot .u-legend { font-size: 12px; text-align: left; }
+.uplot .u-legend .u-marker { border-radius: 3px; }
+.uplot .u-select { background: var(--accent-soft); }
+@media (max-width: 900px) {
+  .hist-layout { grid-template-columns: 1fr; }
+  .hist-picker { position: static; max-height: 360px; }
+  .hist-event { grid-template-columns: auto 1fr; row-gap: 2px; }
+  .hist-event .chip { display: none; }
+  .hist-event > span:last-child { grid-column: 2; }
+  .hist-modal { padding: 0; place-items: stretch; }
+  .hist-box { border-radius: 0; max-height: 100vh; }
+}

@@ -345,3 +345,10 @@ def test_api_layers():
             assert kind in {n["type"] for n in t["nodes"]} and t["summary"]
         assert c.get("/api/topology?layer=nope").status_code == 422
         assert '"_' not in c.get("/api/data").text
+
+
+def test_expected_hidden_containers_are_not_noted():
+    t = topology_layers.compute(px(), docker=[{**instance("box"), "hidden": 2}], docker_hosts=[{"expected_hidden": 2}])
+    assert not t["notes"]
+    t = topology_layers.compute(px(), docker=[{**instance("box"), "hidden": 3}], docker_hosts=[{"expected_hidden": 2}])
+    assert "1 more container " in t["notes"][0] and "expected_hidden" in t["notes"][0]

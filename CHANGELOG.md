@@ -3,7 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-21
+### Added
+- **History and charts.** A new History page and a chart button on node cards, the VMs table, the UPS card and the Disks table. Ranges from 1 hour to 2 years; up to 12 series on one page, one chart per unit.
+  - Node and guest CPU, memory, load, network and disk I/O come from Proxmox's own RRD, so they go back further than Labsight.
+  - Everything else is recorded every minute into `history.db` in `dash_data`: storage, datastore and NAS pool use, disk temperatures and wear, UPS battery, runtime, load and input voltage, service and website response times, UniFi clients, running containers and guests, and alert counts.
+  - Retention: every sample for 7 days, 5-minute averages (min/max) for 90 days, hourly for 2 years, capped at 500 MB. Nightly consistent copy to `history-backup.db` and VACUUM. A damaged file is moved aside.
+  - An events timeline on the page and as markers on every chart: alerts, backups, migrations, power, updates and UniFi network events (drops, restarts, upgrades). Protect alerts are a separate "security" kind.
+  - Machine API: `GET /api/v1/history/metrics`, `/api/v1/history` and `/api/v1/events`, names only. Security events need `api.include_security`, network events `api.network_events`.
+  - Demo mode seeds 30 days of history.
+  - Charts use [uPlot](https://github.com/leeoniya/uPlot) 1.6.32 (MIT), vendored, so the CSP stays the same.
+- `portainer[].expected_hidden`: containers the Portainer user isn't meant to see no longer get a note on the Topology page.
+
 ### Changed
 - Releases: pushing a version tag (`v1.2.3`) builds the image and then creates the GitHub release from that version's CHANGELOG section. A tag with a hyphen (`v1.2.3-rc1`) is a prerelease and doesn't move `latest`. Publishing a release by hand still works.
 - CI runs on every branch push, so changes are tested before they are merged; merged branches are deleted automatically.
