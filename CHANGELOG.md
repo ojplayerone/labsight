@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-21
+### Added
+- **Topology has three layers**, with tabs in the window's title bar: Network, Compute and Storage. Your choice is remembered.
+- **Compute**: cluster → Proxmox nodes → VMs and containers (CT), with live CPU and memory meters, and Docker containers grouped per compose stack. Guest details show HA state, replication targets and the last backup. A stack with stopped containers is marked.
+- **Storage**: NAS → Proxmox storage, backup server and guests that mount shares; Proxmox nodes → local storage → guest disks. Replication is drawn between the nodes, with the oldest sync, and turns red when a job fails.
+- `topology.nas_mounts` (optional): which guest mounts which NAS shares. No API knows this.
+- `guest:` on a Portainer entry (optional): only needed when Labsight can't tell which guest it runs on.
+
+### Notes
+- No new credentials. Two more read-only Proxmox calls, at most every 5 minutes: each guest's config and the storage list. The configs are reduced on the server to MAC addresses and disks; nothing else from them is kept.
+
 ## [1.20.0] - 2026-12-21
 ### Changed
 - **Topology has a modern-retro look**: a terminal window with rack hardware in it, dark in both themes. Switches and gateways are drawn as faceplates with their real ports, lit green when up and red when blocked by spanning tree. Servers, access points, the NAS, the UPS and PCs have their own drawings.

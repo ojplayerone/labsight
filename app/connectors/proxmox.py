@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import Awaitable, Callable
 
 from .base import ConnectorError, client, get_json, require
 
@@ -22,6 +23,40 @@ CAUSES = (
 # Previous counter samples per guest, to turn Proxmox's cumulative byte counters into rates.
 _prev: dict[str, tuple[float, dict]] = {}
 _COUNTERS = ("diskread", "diskwrite", "netin", "netout")
+
+
+# Slow-changing details for the topology page: read every 5 minutes, not on every refresh.
+_SLOW_TTL = 300
+_slow: dict[str, tuple[float, object]] = {}
+
+
+async def _cached(key: str, call: Callable[[], Awaitable[object]]) -> object:
+    """An optional detail: None when it can't be read (also remembered, so a refusal isn't retried all the time)."""
+    hit = _slow.get(key)
+    if hit and time.time() - hit[0] < _SLOW_TTL:
+        return hit[1]
+    try:
+        value = await call()
+    except Exception:  # noqa: BLE001  never fail the source for it
+        value = None
+    _slow[key] = (time.time(), value)
+    return value
+
+
+def parse_guest_config(conf: dict) -> dict:
+    """A guest's config reduced to its MAC addresses and disks (the rest may hold keys and passwords)."""
+    macs, disks = [], []
+    for k, v in sorted(conf.items()):
+        if not isinstance(v, str):
+            continue
+        if re.fullmatch(r"net\d+", k):
+            macs += re.findall(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", v)[:1]
+        elif re.fullmatch(r"(?:scsi|virtio|sata|ide|mp)\d+|rootfs", k) and "media=cdrom" not in v:
+            m = re.match(r"([A-Za-z][\w.-]*):\S+", v)
+            if m:
+                size = re.search(r"(?:^|,)size=(\d+[KMGT]?)", v)
+                disks.append({"key": k, "storage": m.group(1), "size": size.group(1) if size else None})
+    return {"macs": [m.lower() for m in macs], "disks": disks}
 
 
 def explain(lines: list[str]) -> str | None:
@@ -71,6 +106,22 @@ async def fetch(cfg: dict) -> dict:
             ha_rules = (await get_json(c, "/api2/json/cluster/ha/rules")).get("data", [])
         except Exception:  # noqa: BLE001  optional detail
             ha_rules = []
+
+        async def guest_config(r: dict) -> dict | None:
+            path = f"/api2/json/nodes/{r['node']}/{r['type']}/{r['vmid']}/config"
+
+            async def call():
+                return parse_guest_config((await get_json(c, path)).get("data") or {})
+            return await _cached(path, call)
+
+        async def storage_defs():
+            keep = ("storage", "type", "server", "content", "nodes")
+            found = (await get_json(c, "/api2/json/storage")).get("data", [])
+            return [{k: s[k] for k in keep if s.get(k)} for s in found]
+
+        real = [r for r in resources if r.get("type") in ("qemu", "lxc") and not r.get("template")
+                and r.get("vmid") and r.get("node") in nodes_online]
+        storages, *configs = await asyncio.gather(_cached("storages", storage_defs), *(guest_config(r) for r in real))
 
         day_ago = time.time() - 86400
         failed = [t for t in tasks
@@ -163,6 +214,8 @@ async def fetch(cfg: dict) -> dict:
         "failed_tasks": failed_tasks,
         # Only for topology.py (finds the nodes among the UniFi clients); never sent to the browser.
         "_node_ips": {s["name"]: s.get("ip") for s in status if s.get("type") == "node" and s.get("name")},
+        "_guests": {r["vmid"]: conf for r, conf in zip(real, configs, strict=True) if conf is not None},
+        "_storages": storages or [],
         "recent_tasks": [
             {"upid": t.get("upid"), "type": t.get("type"), "id": t.get("id"), "node": t.get("node"),
              "user": t.get("user"), "status": (t.get("status") or "running")[:120],

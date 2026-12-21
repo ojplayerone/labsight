@@ -13,7 +13,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
-from . import alerting, auth, demo, summary, topology, updates_watch
+from . import alerting, auth, demo, summary, topology, topology_layers, updates_watch
 from .config import load_lab_config, settings
 from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
 from .connectors.base import ConnectorError
@@ -33,7 +33,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "1.20.0"
+VERSION = "1.21.0"
 
 problems = settings.validate()
 if problems:
@@ -687,26 +687,53 @@ async def data(force: bool = False) -> dict:
     }
 
 
+LAYERS = {"network": "unifi", "compute": "proxmox", "storage": "proxmox"}   # layer -> the source it can't do without
+
+
 @app.get("/api/topology")
-async def network_topology() -> dict:
-    """The network map (read-only, signed-in only), built from the data Labsight already polls."""
+async def topology_map(layer: Literal["network", "compute", "storage"] = "network") -> dict:
+    """The map (read-only, signed-in only), built from the data Labsight already polls."""
     await _refresh()
-    entry = _cache.get("unifi") or {}
-    uf = entry.get("data")
-    out = {"ok": bool(entry.get("ok")), "error": entry.get("error"), "fetched": entry.get("fetched")}
-    if not uf:
-        return {**out, "nodes": [], "edges": [], "groups": [], "legend": {}, "problems": [], "notes": []}
-    px = (_cache.get("proxmox") or {}).get("data") or {}
-    ips = px.get("_node_ips") or {}
-    cfg = (lab.get("unifi") or {}).get("topology")
-    return {**out, **topology.build(
-        uf, uf.get("_topology"),
-        pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
-             for n in px.get("nodes", [])],
-        hosts={topology.NAS: topology.host_of((lab.get("unas") or {}).get("url")),
-               topology.BACKUP: topology.host_of((lab.get("pbs") or {}).get("url"))},
-        endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
-        alerts=_alerts())}
+    entry = _cache.get(LAYERS[layer]) or {}
+    off = _off_sources()
+    base = {"layer": layer, "layers": [x for x, need in LAYERS.items() if need in SOURCES and need not in off],
+            "ok": bool(entry.get("ok")), "error": entry.get("error"), "fetched": entry.get("fetched"),
+            "source": {"unifi": "UniFi", "proxmox": "Proxmox"}[LAYERS[layer]]}
+    if not entry.get("data"):
+        return {**base, "nodes": [], "edges": [], "groups": [], "legend": {}, "problems": [], "notes": [],
+                "summary": ""}
+
+    def data(name: str) -> dict:
+        return (_cache.get(name) or {}).get("data") or {}
+
+    uf, px = data("unifi"), data("proxmox")
+    raw = uf.get("_topology") or {}
+    nas_host = topology.host_of((lab.get("unas") or {}).get("url"))
+    pbs_host = topology.host_of((lab.get("pbs") or {}).get("url"))
+    if layer == "network":
+        ips = px.get("_node_ips") or {}
+        cfg = (lab.get("unifi") or {}).get("topology")
+        return {**base, **topology.build(
+            uf, raw,
+            pve=[{"name": n.get("name"), "status": n.get("status"), "ip": ips.get(n.get("name"))}
+                 for n in px.get("nodes", [])],
+            hosts={topology.NAS: nas_host, topology.BACKUP: pbs_host},
+            endpoints=topology.endpoint_config(cfg.get("endpoints") if isinstance(cfg, dict) else None),
+            alerts=_alerts())}
+    if layer == "compute":
+        conf = [{"name": p.get("name"), "host": topology.host_of(p.get("url")), "guest": p.get("guest")}
+                for p in lab.get("portainer") or [] if isinstance(p, dict)]
+        return {**base, **topology_layers.compute(
+            px, docker=data("portainer").get("instances"), docker_hosts=conf, sta=raw.get("clients"),
+            backups=data("pbs").get("backups"), alerts=_alerts())}
+    cfg = lab.get("topology")
+    mounts = demo.NAS_MOUNTS if settings.demo else topology_layers.mounts_config(
+        cfg.get("nas_mounts") if isinstance(cfg, dict) else None)
+    if settings.demo:
+        nas_host, pbs_host = demo.NAS_HOST, demo.PBS_HOST
+    return {**base, **topology_layers.storage(
+        px, nas=data("unas") or None, nas_host=nas_host, pbs=data("pbs") or None, pbs_host=pbs_host, mounts=mounts,
+        sta=raw.get("clients"), alerts=_alerts())}
 
 
 # ---------------------------------------------------------------- card layout (saved on the server)

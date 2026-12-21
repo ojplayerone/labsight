@@ -447,7 +447,7 @@ function setThemeIcon() {
 /* ============================================================ sidebar (customisable) */
 // Which sources a page needs to have something to show, and which it "owns" (turning the page
 // off stops polling these). Mirrors OWNS in main.py.
-const NEEDS = { network: ["unifi"], topology: ["unifi"], protect: ["protect"], drive: ["unas", "unifi", "pbs", "proxmox"], compute: ["proxmox"],
+const NEEDS = { network: ["unifi"], topology: ["unifi", "proxmox"], protect: ["protect"], drive: ["unas", "unifi", "pbs", "proxmox"], compute: ["proxmox"],
   vms: ["proxmox"], containers: ["portainer"], backups: ["pbs"], github: ["github"], websites: ["websites"],
   home: ["homeassistant"], mcp: ["mcp"], services: ["services"] };
 const OWNS = { network: ["unifi"], protect: ["protect"], compute: ["proxmox"],
@@ -2267,11 +2267,11 @@ VIEW_FN.notes = () => {
 // data, the alerts and the page names) plus the text of the notes (server-side, /api/notes?q=).
 // Press "/" or Ctrl/Cmd+K to focus it; arrows + Enter to pick; Esc to close.
 /* ---------------------------------------------------------- Topology (js/topology.js) */
-const topo = createTopology({ h, dur, ago, ipText, pill,
+const topo = createTopology({ h, dur, ago, bytes, ipText, pill,
   onSignedOut: () => location.replace(`/login?reason=${signOutReason()}`),
-  openDevice: (name) => { location.hash = "#network"; setTimeout(() => flashText(name), 60); } });
+  openDevice: (name, view = "network") => { location.hash = `#${view}`; setTimeout(() => flashText(name), 60); } });
 VIEW_FN.topology = () => {
-  if (!src("unifi")) return [banner("unifi", "UniFi")];
+  if (!src("unifi") && !src("proxmox")) return [banner("unifi", "UniFi")];
   setTimeout(topo.refresh, 0);   // after the page is in place: the map needs its size
   return [topo.root];
 };
@@ -2467,7 +2467,7 @@ function render() {
     return;
   }
   // The map keeps its zoom, position and open panel: refresh it in place.
-  if (state.view === "topology" && !state.editing && src("unifi") && topo.mounted()) { topo.refresh(); return; }
+  if (state.view === "topology" && !state.editing && (src("unifi") || src("proxmox")) && topo.mounted()) { topo.refresh(); return; }
   const active = document.activeElement;
   const focusId = active && active.id ? active.id : null;
   const caret = focusId && active.selectionStart;
