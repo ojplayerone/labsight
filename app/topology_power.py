@@ -125,7 +125,7 @@ def build(net: dict, ups: list[dict] | None, config: dict | None = None, alerts:
 
     rest = [n for n in devices.values() if n["id"] not in placed and n["type"] in MAINS_POWERED]
     if rest:
-        groups.append(_group("grp:mains:rest", root, "No known UPS", UNKNOWN, "device",
+        groups.append(_group("grp:mains:rest", root, "Not on a UPS" if conf else "No known UPS", UNKNOWN, "device",
                              [{"name": n["name"], "detail": T.TYPE_LABELS[n["type"]]} for n in rest]))
         if not conf:
             notes.append("Tell Labsight what is plugged in where with `topology.power` in config.yaml.")

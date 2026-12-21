@@ -66,6 +66,12 @@ def test_power_without_config():
     assert [c["name"] for c in rest["clients"]] == ["node-1"] and "topology.power" in t["notes"][0]
 
 
+def test_badge_for_devices_without_a_ups():
+    t = build(config={"Rack": {2: "Core"}})
+    rest = next(g for g in t["groups"] if g["parent"] == "mains")
+    assert rest["label"] == "Not on a UPS" and [c["name"] for c in rest["clients"]] == ["node-1"]
+
+
 def test_power_cut_and_offline_device():
     alerts = [{"source": "ups", "level": "warning", "text": "Rack is on battery (power cut?): 90%"}]
     t = build([rack(on_battery=True)], alerts=alerts)
