@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-21
+### Added
+- **Topology page** (Infrastructure → Topology): the network as a tree with the gateway on top. Every link shows the port numbers at both ends, its speed and PoE draw. Links blocked by spanning tree are red and dashed, links slower than both ports can do are amber, and both are listed above the map.
+- Each device type has its own shape and colour, with a ring for its health. Clients are collapsed into one badge per access point and Wi-Fi network, or per switch port; click one to open the list. Proxmox nodes, the NAS, the backup server and PCs are found among the wired clients and drawn as machines.
+- Click a network to fade everything else, search for a device or client, and click anything for its details and port table (a bottom sheet on phones). The map refreshes in place and keeps your zoom and position.
+- `unifi.topology.endpoints` (optional): draw more wired clients as machines, by name or IP.
+- `GET /api/topology`: read-only, signed-in sessions only. It isn't part of the token API (`/api/v1`).
+
+### Notes
+- No new credentials. The page needs one more UniFi call (`stat/sta`) with the same API key; the raw answer is reduced to a few fields on the server.
+- Cytoscape.js 3.35.1 and dagre 3.1.5 (both MIT) are included in the image and served by Labsight. The Content-Security-Policy is unchanged.
+
 ## [1.18.0] - 2026-12-20
 ### Added
 - **Diagnostic detail in the machine API** (for labsight-mcp 0.6.0): the summary now carries the Proxmox HA manager (quorum, master, fencing, each node's LRM, every resource and the HA rules), every replication job (minutes since the last sync, duration, next run, schedule, rate, fail count, last error) and the tasks of the last 24 hours with their UPID.
