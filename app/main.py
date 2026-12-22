@@ -35,7 +35,20 @@ from . import (
     updates_watch,
 )
 from .config import load_lab_config, settings
-from .connectors import github, homeassistant, mcp, pbs, portainer, protect, proxmox, services, unas, unifi, websites
+from .connectors import (
+    github,
+    homeassistant,
+    mcp,
+    nut,
+    pbs,
+    portainer,
+    protect,
+    proxmox,
+    services,
+    unas,
+    unifi,
+    websites,
+)
 from .connectors.base import ConnectorError
 from .passkeys import Passkeys
 from .redact import redact
@@ -45,7 +58,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "2.0.2"
+VERSION = "2.1.0"
 
 problems = settings.validate()
 if problems:
@@ -274,6 +287,8 @@ def _sources() -> dict[str, SourceFn]:
         s["mcp"] = lambda: mcp.fetch(lab["mcp"])
     if lab.get("unas"):
         s["unas"] = lambda: unas.fetch(lab["unas"])
+    if lab.get("nut"):
+        s["nut"] = lambda: nut.fetch(lab["nut"])
     return s
 
 
@@ -368,15 +383,30 @@ def _snapshot_alerts(add: Callable[..., None], now: float) -> None:
                 f"old:{sn.get('vmid')}:{sn['name']}")
 
 
+# NUT status words that need a person. OB (on battery) and LB (low) are handled with the runtime below.
+UPS_FLAGS = (("RB", "warning", "says its battery needs replacing"),
+             ("OVER", "warning", "is overloaded: unplug something"),
+             ("BYPASS", "warning", "is in bypass: what is plugged into it has no battery protection"),
+             ("OFF", "critical", "has its output switched off"),
+             ("FSD", "critical", "is being shut down (forced shutdown)"))
+
+
 def _ups_alerts(add: Callable[..., None], u: dict, now: float) -> None:
-    """UniFi UPS: on battery (critical when runtime is near the shutdown point), battery faults, overload, self-test."""
+    """A UPS (UniFi or NUT): on battery (critical when it is nearly empty), battery faults, overload, self-test."""
     name = u.get("name") or "UPS"
+    flags = u.get("flags") or []                 # NUT's status words, e.g. ["OB", "LB"]
+    if u.get("error"):
+        add("warning", "ups", f"{name} can't be read: {u['error']}", f"error:{name}")
+        return
+    for flag, level, text in UPS_FLAGS:
+        if flag in flags:
+            add(level, "ups", f"{name} {text}", f"{flag}:{name}")
     left = u.get("runtime_s")
     mins = round(left / 60) if isinstance(left, (int, float)) else None
     pct = u.get("battery_pct")
     if u.get("on_battery"):
         floor = max(15, (u.get("shutdown_minutes") or 10) + 5)
-        low = (mins is not None and mins <= floor) or (isinstance(pct, (int, float)) and pct <= 25)
+        low = "LB" in flags or (mins is not None and mins <= floor) or (isinstance(pct, (int, float)) and pct <= 25)
         parts = [f"{pct:g}%" if isinstance(pct, (int, float)) else None,
                  f"about {mins} min left" if mins is not None else None]
         add("critical" if low else "warning", "ups",
@@ -389,7 +419,8 @@ def _ups_alerts(add: Callable[..., None], u: dict, now: float) -> None:
     if isinstance(ready, int) and isinstance(total, int) and ready < total:
         add("warning", "ups", f"{name}: {total - ready} of {total} battery packs not ready", f"ready:{name}")
     if isinstance(u.get("load_pct"), (int, float)) and u["load_pct"] >= 80:
-        add("warning", "ups", f"{name} load at {u['load_pct']:.0f}% of its {u.get('budget_w')} W budget",
+        of = f"its {u['budget_w']:g} W budget" if u.get("budget_w") else "its capacity"
+        add("warning", "ups", f"{name} load at {u['load_pct']:.0f}% of {of}",
             f"load:{name}")
     last, every = u.get("last_self_test"), u.get("self_test_interval_s")
     if last and every and now - last > every + 3 * 86400:
@@ -521,11 +552,12 @@ def _alerts() -> list[dict]:
     for name, entry in _cache.items():
         if not entry.get("ok"):
             level = "warning" if name.endswith("_updates") else "critical"
-            if name in ("mcp", "disks", "unas", "snapshots"):
+            if name in ("mcp", "disks", "unas", "snapshots", "nut"):
                 level = "warning"  # the AI helper or a disk-health check being down is not an outage
             if entry.get("error") == homeassistant.WAITING:
                 level = "info"  # just restarted: HA pushes within stale_after
-            add(level, name, f"Cannot reach {name.replace('_', ' ')}: {entry.get('error')}", "unreachable")
+            what = "the UPS (NUT)" if name == "nut" else name.replace("_", " ")
+            add(level, name, f"Cannot reach {what}: {entry.get('error')}", "unreachable")
     px = (_cache.get("proxmox") or {}).get("data") or {}
     if px:
         if not px.get("cluster", {}).get("quorate", True):
@@ -588,7 +620,7 @@ def _alerts() -> list[dict]:
     for d in ((_cache.get("unifi") or {}).get("data") or {}).get("devices", []):
         if d.get("state") not in ("ONLINE", None):
             add("warning", "unifi", f"{d['name']} is {str(d['state']).lower()}", f"state:{d['name']}")
-    for u in ((_cache.get("unifi") or {}).get("data") or {}).get("ups", []):
+    for u in nut.all_ups(_cache):
         _ups_alerts(add, u, now)
     for s in ((_cache.get("services") or {}).get("data") or {}).get("services", []):
         if s.get("state") == "down":
@@ -793,7 +825,7 @@ async def topology_map(layer: Literal["network", "compute", "storage", "power"] 
     if layer == "power":
         cfg = lab.get("topology")
         return {**base, **topology_power.build(
-            _network_map(), uf.get("ups"), demo.POWER if settings.demo else topology_power.power_config(
+            _network_map(), nut.all_ups(_cache), demo.POWER if settings.demo else topology_power.power_config(
                 cfg.get("power") if isinstance(cfg, dict) else None), _alerts())}
     if layer == "compute":
         conf = [{"name": p.get("name"), "host": topology.host_of(p.get("url")), "guest": p.get("guest"),

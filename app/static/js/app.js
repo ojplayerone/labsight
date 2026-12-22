@@ -81,7 +81,7 @@ const VIEWS = [
   { id: "updates", label: "Updates", icon: "download", group: "_alerts" },
 ];
 // Where each alert source lives, so an alert can link to its page.
-const SOURCE_VIEW = { ups: "network", pve_updates: "updates", portainer_updates: "updates", proxmox: "compute", disks: "disks", unas: "disks", snapshots: "backups", pbs: "backups", portainer: "containers", docker: "containers", unifi: "network",
+const SOURCE_VIEW = { ups: "network", nut: "network", pve_updates: "updates", portainer_updates: "updates", proxmox: "compute", disks: "disks", unas: "disks", snapshots: "backups", pbs: "backups", portainer: "containers", docker: "containers", unifi: "network",
   protect: "protect", github: "github", websites: "websites", homeassistant: "home", services: "services", mcp: "mcp", reminders: "alerts" };
 const state = {
   data: null, view: "overview", lastOk: 0, loading: false,
@@ -1081,12 +1081,16 @@ VIEW_FN.overview = () => {
     const on = uf.devices.filter((x) => x.state === "ONLINE").length;
     tiles.push(kpi({ ico: "network", tone: on === uf.devices.length ? "teal" : "warn", label: "UniFi devices", value: `${on}`, unit: `/ ${uf.devices.length}`,
       foot: `${uf.clients} clients connected`, go: "network" }));
-    for (const u of uf.ups || []) {
+  }
+  {
+    const units = allUps();
+    for (const u of units) {
       const mins = typeof u.runtime_s === "number" ? Math.round(u.runtime_s / 60) : null;
       tiles.push(kpi({ ico: "battery", tone: !u.online ? "crit" : u.on_battery ? "crit" : (u.battery_pct ?? 100) < 50 ? "warn" : "ok",
-        label: u.on_battery ? "On battery" : "UPS", value: mins === null ? "–" : `${mins}`, unit: "min",
-        foot: `${u.battery_pct ?? "–"}% battery · ${typeof u.load_w === "number" ? `${Math.round(u.load_w)} W` : "–"} load${u.on_battery ? "" : " · on mains"}`,
-        go: "network" }));
+        label: units.length > 1 ? u.name : u.on_battery ? "On battery" : "UPS", value: mins === null ? "–" : `${mins}`, unit: "min",
+        foot: !u.online ? "can't be read" : [`${u.battery_pct ?? "–"}% battery`, typeof u.load_w === "number" ? `${Math.round(u.load_w)} W load` : null,
+          u.on_battery ? "on battery" : "on mains"].filter(Boolean).join(" · "),
+        go: uf ? "network" : "compute" }));
     }
   }
   if (pb) {
@@ -1278,6 +1282,7 @@ VIEW_FN.compute = () => {
       kpi({ ico: "layers", tone: "teal", label: "Cluster memory", value: pct(frac(memUsed, memMax)), foot: `${bytes(memUsed)} of ${bytes(memMax)}` }),
       kpi({ ico: "replicate", tone: replFail ? "warn" : "ok", label: "Replication", value: `${px.replication.length - replFail}`, unit: `/ ${px.replication.length} OK`, foot: "jobs across all nodes" }),
       kpi({ ico: "monitor", tone: "teal", label: "Guests", value: `${px.guests.filter((g) => g.status === "running").length}`, unit: `/ ${px.guests.length}`, foot: "running · see VMs", go: "vms" })),
+    src("unifi") ? null : upsSection(),   // normally on the UniFi Network page
     section("Nodes", null, sortGrid("compute:nodes", h("div", { class: "grid g-3" }, px.nodes.map((n) => keyed(nodeCard(n, px.guests), n.name)))),
       limitsNote("node")),
     section("Storage", null, sortGrid("compute:storage", h("div", { class: "grid g-3" }, Object.entries(byStore).map(([name, list]) =>
@@ -1820,7 +1825,9 @@ function netDeviceCard(d) {
       ports.length ? h("div", {}, h("div", { class: "meter-label" }, h("span", { text: "Ports" }), h("b", { text: `${upPorts} / ${ports.length} up` })), portStrip(ports)) : null));
 }
 
-/* ---------------------------------------------------------- UPS (UniFi UPS, from UniFi Network) */
+/* ---------------------------------------------------------- UPS (UniFi UPS from UniFi Network, any other over NUT) */
+function allUps() { return [...(src("unifi")?.ups || []), ...(src("nut")?.ups || [])]; }
+
 function minutesText(sec) {
   if (typeof sec !== "number") return "–";
   const m = Math.round(sec / 60);
@@ -1850,9 +1857,16 @@ function upsCard(u) {
       r,
       h("div", { class: "ups-main" },
         h("div", { class: "ups-runtime" }, h("b", { text: minutesText(u.runtime_s) }), h("span", { text: u.on_battery ? "left on battery" : "runtime at current load" })),
-        h("div", { class: "meter-label" }, h("span", { text: "load" }), h("b", { text: typeof u.load_w === "number" ? `${Math.round(u.load_w)} W of ${u.budget_w ?? "?"} W` : "–" })),
+        h("div", { class: "meter-label" }, h("span", { text: "load" }), h("b", { text: typeof u.load_w === "number" ? `${Math.round(u.load_w)} W of ${u.budget_w ?? "?"} W`
+          : typeof u.load_pct === "number" ? `${Math.round(u.load_pct)}%` : u.via === "nut" ? "not reported by this UPS" : "–" })),
         typeof u.load_pct === "number" ? meter(u.load_pct / 100, `${Math.round(u.load_pct)}%`, 0.6, 0.8) : null)),
-    h("div", { class: "node-stats mt" },
+    u.error ? h("p", { class: "small muted mt", text: `Can't be read: ${u.error}` }) : null,
+    u.via === "nut" ? h("div", { class: "node-stats mt" },
+      typeof u.input_v === "number" ? kv("Input", `${u.input_v.toFixed(0)} V`) : null,
+      typeof u.output_v === "number" ? kv("Output", `${u.output_v.toFixed(0)} V`) : null,
+      kv("Battery", !u.online ? pill("unknown", "off") : (u.flags || []).includes("RB") ? pill("replace", "crit") : pill(u.charging ? "charging" : "ready", "ok")),
+      typeof u.battery_v === "number" ? kv("Battery voltage", `${u.battery_v.toFixed(1)} V`) : null,
+      kv("Read over", "NUT")) : h("div", { class: "node-stats mt" },
       kv("Input / output", typeof u.input_v === "number" ? `${u.input_v.toFixed(0)} V / ${(u.output_v ?? 0).toFixed(0)} V` : "–"),
       kv("Power factor", typeof u.power_factor === "number" ? u.power_factor.toFixed(2) : "–"),
       kv("Battery", u.anomaly ? pill(`fault ${u.anomaly}`, "crit") : pill(u.charging ? "charging" : "ready", "ok")),
@@ -1864,7 +1878,7 @@ function upsCard(u) {
 }
 
 function upsSection() {
-  const list = src("unifi")?.ups || [];
+  const list = allUps();
   if (!list.length) return null;
   const onBatt = list.filter((u) => u.on_battery).length;
   return section("Power", onBatt ? `${onBatt} on battery` : list.length === 1 ? "on mains" : `${list.length} UPS on mains`,
@@ -1874,7 +1888,7 @@ function upsSection() {
 VIEW_FN.network = () => {
   const uf = src("unifi");
   const b = banner("unifi", "UniFi");
-  if (!uf) return [b];
+  if (!uf) return [b, upsSection()];
   const colors = ["var(--accent)", "var(--accent-2)", "var(--warn)", "var(--crit)", "var(--off)"];
   const types = Object.entries(uf.clients_by_type || {});
   const total = types.reduce((s, [, n]) => s + n, 0) || 1;
@@ -2303,7 +2317,7 @@ VIEW_FN.topology = () => {
 
 const gs = { q: "", open: false, sel: 0, items: [], notes: [], notesFor: "", timer: null };
 
-const SRC_LABEL = { ups: "UPS", proxmox: "Proxmox", unifi: "UniFi Network", protect: "UniFi Protect", unas: "UniFi Drive", disks: "Disks",
+const SRC_LABEL = { ups: "UPS", nut: "UPS (NUT)", proxmox: "Proxmox", unifi: "UniFi Network", protect: "UniFi Protect", unas: "UniFi Drive", disks: "Disks",
   pbs: "Backups", snapshots: "Snapshots", portainer: "Containers", portainer_updates: "Updates", pve_updates: "Updates",
   homeassistant: "Home Assistant", github: "GitHub", websites: "Websites", services: "Services", mcp: "MCP" };
 
@@ -2328,8 +2342,10 @@ function searchRecords() {
     (uf.devices || []).forEach((d) => add("network", "network", d.name, `UniFi device · ${d.model} · ${d.ip || ""}`, d.firmware, d.mac, d.state));
     (uf.client_list || []).forEach((c) => add("network", "monitor", c.name, `Client · ${c.ip || ""} · ${c.via || ""}`, c.type, c.access));
     (uf.networks || []).forEach((n) => add("network", "network", n.name, `Network${n.vlan ? ` · VLAN ${n.vlan}` : ""}`));
-    (uf.ups || []).forEach((u) => {
-      add("network", "battery", u.name, `UPS · ${u.on_battery ? "on battery" : "on mains"} · ${u.battery_pct ?? "–"}% · ${minutesText(u.runtime_s)}`, "ups power battery runtime");
+  }
+  {
+    allUps().forEach((u) => {
+      add(uf ? "network" : "compute", "battery", u.name, `UPS · ${u.on_battery ? "on battery" : "on mains"} · ${u.battery_pct ?? "–"}% · ${minutesText(u.runtime_s)}`, "ups power battery runtime");
       (u.outlets || []).forEach((o) => add("network", "power", `${u.name} ${o.name}`, `UPS outlet ${o.index} · ${o.battery ? "battery + surge" : "surge only"} · ${o.on ? "on" : "off"}`));
     });
   }

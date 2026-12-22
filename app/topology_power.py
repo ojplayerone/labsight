@@ -1,12 +1,12 @@
 """The Power layer of the Topology page: mains -> UPS -> what is plugged into it -> what that feeds over PoE.
 
-Built from the Network layer (devices, PoE draw per port) and the UniFi UPS data. An outlet named like a device in
-UniFi is matched by itself; anything else, and every UPS Labsight can't read, comes from config.yaml:
+Built from the Network layer (devices, PoE draw per port) and the UPS data (UniFi or NUT). An outlet named like a
+device in UniFi is matched by itself; anything else, and every UPS Labsight can't read, comes from config.yaml:
 
 topology:
   power:
     Rack UPS: { 1: Gateway, 2: Core Switch }     # a UniFi UPS: outlet number -> device name
-    Server UPS: [pve1, pve2, pve3]               # any other UPS: what is plugged into it"""
+    Server UPS: [pve1, pve2, pve3]               # any other UPS, by its name under nut:"""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _watts(w: float) -> str:
 
 
 def build(net: dict, ups: list[dict] | None, config: dict | None = None, alerts: list[dict] | None = None) -> dict:
-    """net: topology.build() of the network layer; ups: UniFi UPS records; config: power_config()."""
+    """net: topology.build() of the network layer; ups: UPS records from UniFi and NUT; config: power_config()."""
     devices = {n["id"]: n for n in net.get("nodes") or [] if n["type"] not in (T.UPS, T.BACKUP)}
     by_name = {_plain(n["name"]): n for n in devices.values()}
     conf = {_plain(k): (k, v) for k, v in (config or {}).items()}
@@ -70,7 +70,8 @@ def build(net: dict, ups: list[dict] | None, config: dict | None = None, alerts:
             model=" · ".join(x for x in (f"{pct:g}%" if isinstance(pct, (int, float)) else None, mins) if x) or None,
             state="offline" if not u.get("online", True) else "on battery" if on_bat else "on mains",
             health="crit" if not u.get("online", True) else "warn" if on_bat else "ok",
-            open={"view": "network", "label": "Open in UniFi Network"},
+            open={"view": "network",
+                  "label": "Open the UPS card" if u.get("via") == "nut" else "Open in UniFi Network"},
             info=[["Battery", f"{pct:g}%" if isinstance(pct, (int, float)) else None], ["Runtime left", mins],
                   ["Load", f"{load:g} W of {u['budget_w']:g} W" if load is not None and u.get("budget_w") else None],
                   ["Input", f"{u['input_v']:g} V" if u.get("input_v") else None],
@@ -98,7 +99,8 @@ def build(net: dict, ups: list[dict] | None, config: dict | None = None, alerts:
             continue
         uid = f"ups:{key}"
         nodes.append(_node(uid, T.UPS, name, parent=root, network=BATTERY, model="not monitored", state="not monitored",
-                           health="off", info=[["Battery and load", "Labsight can't read this UPS"]]))
+                           health="off",
+                           info=[["Battery and load", "Labsight can't read this UPS (see nut: in config.yaml)"]]))
         edges.append(_edge(root, uid))
         for o, d in feeds:
             feed(uid, d, f"outlet {o}" if o is not None else "", BATTERY)

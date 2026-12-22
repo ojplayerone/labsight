@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-22
+### Added
+- **Any UPS that NUT can read** (Network UPS Tools), next to the UniFi ones: card, Overview tile, search, charts, Power layer and machine API. Set up with a small `nut:` block in `config.yaml`. Read-only: Labsight only asks for the values, needs no login and can't switch anything off.
+- **Alerts for NUT units**: on battery (critical at 15 minutes or 25 % left, or when the UPS itself says low), battery needs replacing, overloaded, in bypass, output switched off. A UPS that can't be read is a warning.
+- Values a UPS doesn't report are shown as "not reported", not as zero.
+
+### Changed
+- With more than one UPS, the Overview tiles show their names.
+
 ## [2.0.2] - 2026-12-22
 ### Added
 - **Storage history from before Labsight.** Storage charts now start with what Proxmox remembers (up to a year) and continue with Labsight's own samples. The same read-only token is enough. Also in the machine API, so labsight-mcp gets it without an update.

@@ -342,6 +342,19 @@ def _num(x: object) -> float | None:
     return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
+def _ups_samples(ups: list[dict] | None) -> list[tuple[str, str, str, str, float | None]]:
+    out: list[tuple[str, str, str, str, float | None]] = []
+    for u in ups or []:
+        n, rt = u.get("name") or "UPS", _num(u.get("runtime_s"))
+        out += [(f"ups/{n}/battery", f"{n} battery", "%", "Power", _num(u.get("battery_pct"))),
+                (f"ups/{n}/runtime", f"{n} runtime", "min", "Power", rt / 60 if rt is not None else None),
+                (f"ups/{n}/load", f"{n} load", "W", "Power", _num(u.get("load_w"))),
+                (f"ups/{n}/input_v", f"{n} input voltage", "V", "Power", _num(u.get("input_v"))),
+                (f"ups/{n}/on_battery", f"{n} on battery", "bool", "Power",
+                 1.0 if u.get("on_battery") else 0.0 if u.get("online") else None)]
+    return out
+
+
 def samples(cache: dict, done: dict[str, float]) -> list[tuple[str, str, str, str, float]]:
     """Metrics from the sources in Labsight's cache. A source is only sampled when it has new data since the
     last call (done: source -> fetched time), so slow sources (disks every 30 min) don't repeat old values."""
@@ -389,15 +402,9 @@ def samples(cache: dict, done: dict[str, float]) -> list[tuple[str, str, str, st
             out.append((f"{key}/wear", f"{where} wear", "%", "Disks", _num(d.get("used_pct"))))
     if uf := fresh("unifi"):
         out.append(("unifi/clients", "Network clients", "count", "Network", _num(uf.get("clients"))))
-        for u in uf.get("ups", []):
-            n = u.get("name") or "UPS"
-            rt = _num(u.get("runtime_s"))
-            out += [(f"ups/{n}/battery", f"{n} battery", "%", "Power", _num(u.get("battery_pct"))),
-                    (f"ups/{n}/runtime", f"{n} runtime", "min", "Power", rt / 60 if rt is not None else None),
-                    (f"ups/{n}/load", f"{n} load", "W", "Power", _num(u.get("load_w"))),
-                    (f"ups/{n}/input_v", f"{n} input voltage", "V", "Power", _num(u.get("input_v"))),
-                    (f"ups/{n}/on_battery", f"{n} on battery", "bool", "Power",
-                     1.0 if u.get("on_battery") else 0.0 if u.get("online") else None)]
+        out += _ups_samples(uf.get("ups"))
+    if nt := fresh("nut"):
+        out += _ups_samples(nt.get("ups"))
     if sv := fresh("services"):
         for s in sv.get("services", []):
             n = s.get("name")

@@ -156,6 +156,21 @@ The token formats go in `.env`:
 
 Store the originals in your password manager.
 
+### Any other UPS, over NUT
+
+Labsight reads UniFi UPS units by itself. Any other UPS that [Network UPS Tools](https://networkupstools.org) supports works too: connect it by USB to one machine, run NUT's `upsd` there (`MODE=netserver`, a `LISTEN` line for that machine's address) and add:
+
+```yaml
+nut:
+  name: Server UPS        # the same name under topology.power draws what is plugged into it
+  host: 192.168.1.13
+  ups: apc                # the [name] in ups.conf
+```
+
+It then gets the same card, Overview tile, alerts, charts and place on the Power layer. Labsight only sends NUT's `LIST VAR`, which needs no login, so there is no credential to store and nothing it could switch off. What a UPS doesn't report (many leave out the load) is shown as such, never as 0. Anyone who can reach port 3493 can read the same values: keep it on a trusted network.
+
+If the machine with the cable is down, Labsight can't read the UPS: that is a warning, not "all fine".
+
 ## Home Assistant push
 
 Home Assistant has no read-only accounts: any token Labsight held could also switch devices or disarm an alarm. So Labsight doesn't hold one. Instead, Home Assistant sends a small status summary to Labsight once a minute, signed with a shared secret. If that secret ever leaked, someone could only send fake status to your dashboard; they could not touch your home.
@@ -460,6 +475,7 @@ See [`config/config.example.yaml`](config/config.example.yaml) and [`.env.exampl
 - backups older than `max_backup_age_hours`
 - restarting or unhealthy containers
 - offline UniFi devices
+- a UPS (UniFi or NUT) on battery, low, overloaded, switched off or asking for a new battery
 - services that are down
 - websites that are down, expiring certificates or domains, missing redirects or security headers
 - labsight-mcp unreachable or repeated failed tokens

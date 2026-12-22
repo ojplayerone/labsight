@@ -24,7 +24,7 @@ NAS_HOST, PBS_HOST = "192.168.1.20", "192.168.1.60"
 NAS_MOUNTS = {"docker-host": ["Photos", "Media"], "backup-server": ["Backups"]}
 
 
-# A UPS that Labsight can't read, next to the UniFi one (whose outlets are named after the devices).
+# What is plugged into the NUT UPS; the UniFi one has outlets that are named after the devices.
 POWER = {"Server UPS": [(None, "pve1"), (None, "pve2"), (None, "pve3")]}
 
 
@@ -434,6 +434,17 @@ def mcp() -> dict:
 SOURCES = {"websites": websites, "proxmox": proxmox, "pbs": pbs, "portainer": portainer, "homeassistant": homeassistant,
            "unifi": unifi, "protect": protect, "github": github, "services": services, "mcp": mcp,
            "pve_updates": pve_updates, "portainer_updates": portainer_updates, "disks": disks, "unas": unas, "snapshots": snapshots}
+
+
+def nut() -> dict:
+    """A second UPS, read over NUT. Like many models it doesn't report its load."""
+    from .connectors.nut import parse
+    return {"ups": [parse("Server UPS", "192.168.1.13", {
+        "ups.status": "OL", "ups.model": "Smart-UPS 750", "ups.firmware": "UPS 06.0 / ID=1", "battery.charge": "100",
+        "battery.runtime": str(8000 + int(_wave(5, 120, 60))), "battery.voltage": "27.1"})]}
+
+
+SOURCES["nut"] = nut
 
 
 def network_events() -> list[dict]:

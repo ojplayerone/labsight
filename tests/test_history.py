@@ -146,7 +146,7 @@ def test_samples_are_names_only_and_only_when_fresh():
 
 def test_failed_sources_are_not_sampled():
     cache = demo_cache()
-    cache["unifi"]["ok"] = False
+    cache["unifi"]["ok"] = cache["nut"]["ok"] = False      # the two sources that know a UPS
     assert not [r for r in history.samples(cache, {}) if r[0].startswith("ups/")]
 
 

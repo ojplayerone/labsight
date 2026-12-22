@@ -84,7 +84,7 @@ unifi:
 #     backup-server: [Backups]
 #   power:                                 # Power layer: what is plugged in where
 #     Rack UPS: { 1: Gateway, 2: Core Switch }   # UniFi UPS: outlet number -> device name in UniFi
-#     Server UPS: [pve1, pve2, pve3]       # any other UPS, drawn as "not monitored"
+#     Server UPS: [pve1, pve2, pve3]       # any other UPS: use its name from nut: below
 
 protect: {}                               # UniFi Protect: reuses the unifi url + api_key above
 #  url: https://192.168.1.1                # only if Protect runs on a different console
@@ -164,6 +164,14 @@ services:                                 # tiles on the Services page + up/down
 #  refresh_seconds: 600
 #  hdd_temp_warn_c: 50                   # HDD limits (critical 58); SSDs use ssd_temp_warn_c 70 / ssd_temp_crit_c 80
 #  hdd_temp_crit_c: 58
+
+# Any UPS that Network UPS Tools (NUT) can read. Labsight asks the NUT server on port 3493, read-only and without
+# a login; it can't switch anything off. Use a list for more than one UPS.
+#nut:
+#  name: Server UPS                      # shown in Labsight; the same name works under topology.power
+#  host: 192.168.1.13                    # the machine with the USB cable (MODE=netserver, LISTEN on this address)
+#  ups: apc                              # the [name] in its ups.conf
+#  port: 3493
 
 # Dates to remember: a warning (and a phone message, with notify:) from `days` before the date.
 #reminders:

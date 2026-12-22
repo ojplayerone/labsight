@@ -148,14 +148,15 @@ def build(cache: dict, alerts: list[dict], updates: list[dict], *, site: str, ve
                          "clients": d.get("clients")} for d in un.get("devices", [])],
             "clients": un.get("clients"),
         }
-        if un.get("ups"):
-            keys = ("name", "model", "online", "on_battery", "charging", "battery_pct", "runtime_s", "load_w",
-                    "budget_w", "load_pct", "input_v", "output_v", "anomaly", "last_self_test", "shutdown_minutes",
-                    "power_cycle_on_restore")
-            out["power"] = {"ups": [{k: u.get(k) for k in keys} | {
-                "battery_outlets_on": sum(1 for o in u.get("outlets", []) if o["battery"] and o["on"]),
-                "surge_outlets_on": sum(1 for o in u.get("outlets", []) if not o["battery"] and o["on"]),
-            } for u in un["ups"]]}
+    ups = [u for source in ("unifi", "nut") for u in (_data(cache, source) or {}).get("ups") or []]
+    if ups:
+        keys = ("name", "model", "online", "on_battery", "charging", "battery_pct", "runtime_s", "load_w",
+                "budget_w", "load_pct", "input_v", "output_v", "anomaly", "last_self_test", "shutdown_minutes",
+                "power_cycle_on_restore")
+        out["power"] = {"ups": [{k: u.get(k) for k in keys} | {
+            "battery_outlets_on": sum(1 for o in u.get("outlets", []) if o["battery"] and o["on"]),
+            "surge_outlets_on": sum(1 for o in u.get("outlets", []) if not o["battery"] and o["on"]),
+        } for u in ups]}
 
     ha = _data(cache, "homeassistant")
     if ha:
