@@ -106,6 +106,11 @@ export function createCharts({ h, bytes, ago }) {
     return [...groups.entries()];
   }
 
+  // Charts are drawn on a canvas, so a switch between light and dark needs a redraw.
+  new MutationObserver(() => {
+    for (const p of document.querySelectorAll(".hist-panel")) p.redraw?.();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
   const charts = new Set();
   const resize = new ResizeObserver((entries) => {
     for (const en of entries) {

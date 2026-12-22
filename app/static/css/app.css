@@ -774,23 +774,34 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 }
 
 /* ------------------------------------------------------------------ topology (1.19.0, terminal / rack look 1.20.0)
-   One terminal window that stays dark in both themes: the variables below replace the page's own inside it.
+   One terminal window in a light and a dark version: the variables below replace the page's own inside it.
+   The hardware drawings (topology.js) look the same in both, like real gear in a white or a black rack.
    Contrast is checked in tests/test_topology.py. */
 @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("/static/vendor/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("/static/vendor/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
 .topo {
-  --topo-bg: #0d1117; --topo-bar: #161b22; --topo-wire: #56b868;
+  --topo-bg: #ffffff; --topo-bar: #f3f5f8; --topo-wire: #2da44e; --topo-ink: #ffffff;
   --topo-gateway: #bc8cff; --topo-switch: #58a6ff; --topo-ap: #39c5cf; --topo-proxmox: #ff8c42; --topo-nas: #f778ba;
   --topo-backup: #d4a373; --topo-server: #9da7b3; --topo-pc: #7ee787; --topo-ups: #f2cc60; --topo-device: #8b949e;
   --topo-cluster: #7ee787; --topo-vm: #58a6ff; --topo-ct: #39c5cf; --topo-docker: #a5d6ff; --topo-storage: #ffa657; --topo-mains: #f2cc60;
+  --topo-v0: #0969da; --topo-v1: #bf3989; --topo-v2: #bc4c00; --topo-v3: #1b7c83; --topo-v4: #8250df; --topo-v5: #7d6100;
+  --topo-v6: #4a6a8f; --topo-v7: #8a5a2b;
+  --topo-glow: #f1f8f3; --topo-scan: rgba(26, 127, 55, .018); --topo-grid: rgba(26, 127, 55, .17); --topo-shade: rgba(16, 24, 40, .2);
+  --surface: #ffffff; --surface-2: #f3f5f8; --surface-3: #e8ebf0; --border: #d5dae2; --border-strong: #b4bcc8; --track: #e1e5eb;
+  --text: #1f2328; --text-2: #3d4650; --muted: #59636e; --off: #8c959f; --accent: #1a7f37; --accent-2: #1a7f37; --accent-soft: rgba(26, 127, 55, .1);
+  --ok: #1a7f37; --ok-soft: rgba(26, 127, 55, .1); --warn: #8f5f00; --warn-soft: rgba(143, 95, 0, .12); --crit: #cf222e; --crit-soft: rgba(207, 34, 46, .1);
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--topo-bg);
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-lg);
+}
+[data-theme="dark"] .topo {
+  --topo-bg: #0d1117; --topo-bar: #161b22; --topo-wire: #56b868; --topo-ink: #0a0e13;
   --topo-v0: #58a6ff; --topo-v1: #f778ba; --topo-v2: #ffa657; --topo-v3: #39c5cf; --topo-v4: #bc8cff; --topo-v5: #f2cc60;
   --topo-v6: #a5d6ff; --topo-v7: #d4a373;
+  --topo-glow: #101a1a; --topo-scan: rgba(126, 231, 135, .022); --topo-grid: rgba(126, 231, 135, .13); --topo-shade: rgba(0, 0, 0, .55);
   --surface: #0d1117; --surface-2: #161b22; --surface-3: #21262d; --border: #30363d; --border-strong: #484f58; --track: #30363d;
   --text: #e6edf3; --text-2: #adb7c2; --muted: #8b949e; --off: #6e7681; --accent: #7ee787; --accent-2: #7ee787; --accent-soft: rgba(126, 231, 135, .14);
   --ok: #7ee787; --ok-soft: rgba(126, 231, 135, .14); --warn: #e3b341; --warn-soft: rgba(227, 179, 65, .14); --crit: #ff7b72; --crit-soft: rgba(255, 123, 114, .14);
-  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-  color-scheme: dark; font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--topo-bg);
-  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-lg);
 }
 .topo-title { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--topo-bar); border-bottom: 1px solid var(--border); color: var(--muted); }
 .topo-dots { display: inline-flex; gap: 8px; }
@@ -807,7 +818,7 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 .topo-tabs button { font: inherit; font-size: 12px; padding: 5px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .topo-tabs button + button { border-left: 1px solid var(--border); }
 .topo-tabs button:hover { color: var(--text); }
-.topo-tabs button.on { background: var(--ok); color: #0a0e13; font-weight: 700; }
+.topo-tabs button.on { background: var(--ok); color: var(--topo-ink); font-weight: 700; }
 .topo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; }
 .topo-bar .search { min-width: 290px; }
 .topo-bar .search input { font-family: var(--mono); }
@@ -824,9 +835,9 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 /* Dot grid and faint scanlines sit behind the map, so nothing on it gets harder to read. */
 .topo-wrap { position: relative; overflow: hidden; height: calc(100vh / var(--ui-scale) - 345px); min-height: 440px; margin-top: 10px;
   border-block: 1px solid var(--border); background:
-    repeating-linear-gradient(0deg, rgba(126, 231, 135, .022) 0 1px, transparent 1px 4px),
-    radial-gradient(circle, rgba(126, 231, 135, .13) 1px, transparent 1.4px) 0 0 / 24px 24px,
-    radial-gradient(ellipse at 50% 30%, #101a1a 0%, var(--topo-bg) 70%); }
+    repeating-linear-gradient(0deg, var(--topo-scan) 0 1px, transparent 1px 4px),
+    radial-gradient(circle, var(--topo-grid) 1px, transparent 1.4px) 0 0 / 24px 24px,
+    radial-gradient(ellipse at 50% 30%, var(--topo-glow) 0%, var(--topo-bg) 70%); }
 /* Undo the display-size zoom inside the canvas, so the map is drawn at full resolution. */
 .topo-canvas { position: absolute; inset: 0; zoom: calc(1 / var(--ui-scale)); touch-action: none; }
 .topo-canvas.over { cursor: pointer; }
@@ -835,13 +846,13 @@ a.card.disk-link svg:last-child { margin-left: auto; width: 16px; height: 16px; 
 .topo-zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; }
 .topo-zoom .btn { background: var(--topo-bar); border: 1px solid var(--border); border-radius: 5px; color: var(--text); font-family: var(--mono); min-width: 34px; }
 .topo-panel { position: absolute; top: 12px; right: 12px; width: 350px; max-height: calc(100% - 24px); overflow: auto; padding: 14px;
-  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 18px 50px var(--topo-shade); }
 .topo-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .topo-panel-head > div { min-width: 0; }
 .topo-panel-head b { display: block; font-size: 15px; overflow-wrap: anywhere; }
 .topo-panel-head small, .topo-clients small { color: var(--muted); display: block; }
 .topo-panel-head small.topo-prompt { color: var(--ok); margin-bottom: 6px; overflow-wrap: anywhere; }
-.topo-panel .stack > .btn { background: var(--ok); color: #0a0e13; border: 0; font-family: var(--mono); font-weight: 700; }
+.topo-panel .stack > .btn { background: var(--ok); color: var(--topo-ink); border: 0; font-family: var(--mono); font-weight: 700; }
 .topo-link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 700; text-align: right; }
 .topo-link.slow { color: var(--warn); } .topo-link.blocked, .topo-link.down { color: var(--crit); }
 .topo-clients { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

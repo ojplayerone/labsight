@@ -1,7 +1,7 @@
 // Infrastructure -> Topology: the network drawn as a tree (gateway on top) with Cytoscape.js.
 // Three layers: network, compute and storage. Data: GET /api/topology?layer=… (app/topology.py, topology_layers.py). dagre works out the positions; both libraries are
 // vendored in /static/vendor and loaded the first time the page is opened.
-// Look: a terminal window with rack hardware in it. It stays dark in both themes, like a real rack.
+// Look: a terminal window with rack hardware in it. The window follows the light or dark theme; the hardware looks the same in both.
 import { icon } from "./icons.js";
 
 const LIBS = ["/static/vendor/cytoscape-3.35.1.min.js", "/static/vendor/dagre-3.1.5.min.js"];
@@ -225,7 +225,8 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, post, onSigne
     const state = { blocked: "BLOCKED (STP)", down: "DOWN" }[e.status];
     return [ports, state || bits].filter(Boolean).join("\n");
   }
-  const inks = (n) => ({ green: css("--ok"), amber: css("--warn"), red: css("--crit"), type: css(`--topo-${n.type}`) });
+  // Lights on the hardware shine in the same colours whatever the theme: the ports behind them are always dark.
+  const inks = (n) => ({ green: "#7ee787", amber: "#e3b341", red: "#ff7b72", type: css(`--topo-${n.type}`) });
   const nodeData = (n) => ({ id: n.id, type: n.type, health: n.health, label: deviceLabel(n), w: sizeOf(n)[0], h: sizeOf(n)[1], art: art(n, inks(n)) });
   const groupData = (g) => ({ id: g.id, down: g.down || 0, colour: g.colour, label: groupLabel(g) });
   const edgeData = (e) => ({ id: e.id, source: e.source, target: e.target, speed: e.speed || 0, status: e.status, kind: e.kind, label: linkLabel(e), bend: 70, muted: e.muted ? 1 : 0,
@@ -531,6 +532,12 @@ export function createTopology({ h, dur, ago, bytes, ipText, pill, post, onSigne
       block("# status", led("ok", status[0]), led("warn", "Warning"), led("crit", status[1]), led("off", status[2])),
       block("# links", ...links));
   }
+
+  // Switching light/dark redraws the canvas in the new colours; the page around it follows by itself.
+  new MutationObserver(() => {
+    if (!cy || !data || !root.isConnected) return;      // not on screen: the next draw picks up the colours
+    cy.style(styles());
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   /* ---------------------------------------------------------- refresh */
   // Another layer is another map: start fresh, but keep the page.

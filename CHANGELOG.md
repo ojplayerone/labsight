@@ -3,7 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.1] - 2026-12-22
+### Fixed
+- **Topology follows the theme.** The page stayed dark in light mode; it now has a light version, and switching the theme redraws the map at once. The hardware drawings look the same in both.
+- History charts redraw in the right colours when you switch theme, instead of at the next refresh.
+
 ### Changed
 - Releases build the image once. Creating a release on GitHub made both a tag and a "release published" event, and each started a build of the same commit; only the tag starts one now.
 - CI no longer runs again on version tags: the commit was already tested on its branch and on `main`.

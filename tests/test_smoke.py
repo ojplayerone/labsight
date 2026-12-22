@@ -474,11 +474,11 @@ def test_thresholds_sustained_overrides_and_vm_memory(monkeypatch):
           "nodes": [{"name": "oj", "status": "online", "cpu": 0.97, "maxcpu": 20, "mem": 95, "maxmem": 100}],
           "guests": [{"vmid": 100, "name": "vm-docker", "type": "VM", "status": "running", "cpu": 0.2, "mem": 99,
                       "maxmem": 100},
-                     {"vmid": 107, "name": "beszel", "type": "CT", "status": "running", "cpu": 0.1, "mem": 97,
+                     {"vmid": 107, "name": "logger", "type": "CT", "status": "running", "cpu": 0.1, "mem": 97,
                       "maxmem": 100}]}
     monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": px})
     monkeypatch.setattr(main, "_breach_since", {})
-    monkeypatch.setitem(main.lab, "thresholds", {"overrides": {"beszel": {"memory": 98}}})
+    monkeypatch.setitem(main.lab, "thresholds", {"overrides": {"logger": {"memory": 98}}})
     t0 = 1_000_000.0
     monkeypatch.setattr(main.time, "time", lambda: t0)
     assert not [a for a in main._alerts() if "above" in a["text"]]          # just started: nothing yet
@@ -487,7 +487,7 @@ def test_thresholds_sustained_overrides_and_vm_memory(monkeypatch):
     assert any(t.startswith("Node oj CPU above 90% for 11 min") for t in txt)
     assert any(t.startswith("Node oj memory above 90% for 11 min") for t in txt)
     assert not [t for t in txt if "vm-docker" in t]                          # VM memory off by default
-    assert not [t for t in txt if "beszel" in t]                             # 97% < override 98%
+    assert not [t for t in txt if "logger" in t]                             # 97% < override 98%
     px["nodes"][0]["cpu"] = 0.2                                              # recovers -> clock resets
     monkeypatch.setattr(main.time, "time", lambda: t0 + 12 * 60)
     assert not [a for a in main._alerts() if "CPU above" in a["text"]]

@@ -332,7 +332,6 @@ def services() -> dict:
         ("Home Assistant", "http://192.168.1.20:8123", "Home", "home"),
         ("Immich", "http://192.168.1.50:2283", "Media", "image"),
         ("Jellyfin", "http://192.168.1.50:8096", "Media", "play"),
-        ("Beszel", "http://192.168.1.79:8090", "Monitoring", "chart"),
         ("Guacamole", "http://192.168.1.82:8080/guacamole", "Access", "terminal"),
     ]
     return {"services": [{"name": n, "url": u, "group": g, "icon": i, "description": None,

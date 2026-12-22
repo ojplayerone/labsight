@@ -319,16 +319,28 @@ def _contrast(a: str, b: str) -> float:
     return (hi + .05) / (lo + .05)
 
 
-def test_colours_are_readable():
+def _topo_colours(theme: str) -> dict:
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8").split("topology (1.19.0")[1]
-    colours = dict(re.findall(r"--(topo-\w+|text|text-2|muted|ok|warn|crit): (#[0-9a-f]{6})", css))
+    pairs = lambda block: dict(re.findall(r"--(topo-\w+|text|text-2|muted|ok|warn|crit): (#[0-9a-f]{6})", block))  # noqa: E731
+    light = pairs(css.split("\n.topo {")[1].split("\n}")[0])
+    if theme == "light":
+        return light
+    return {**light, **pairs(css.split('\n[data-theme="dark"] .topo {')[1].split("\n}")[0])}
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_colours_are_readable(theme):
+    colours = _topo_colours(theme)
     bg = colours["topo-bg"]
+    assert (_contrast(bg, "#000000") > 10) == (theme == "light")            # the window follows the theme
     for t in topology.TYPE_LABELS:
         assert _contrast(colours[f"topo-{t}"], "#0a0e13") >= 4.5, t       # dark icon on the coloured tag
     for i in range(topology.VLAN_COLOURS):
         assert _contrast(colours[f"topo-v{i}"], bg) >= 4.5, i
     for text in ("text", "text-2", "muted", "ok", "warn", "crit"):
         assert _contrast(colours[text], bg) >= 4.5, text
+        assert _contrast(colours[text], colours["topo-bar"]) >= 4.5, text
+    assert _contrast(colours["topo-ink"], colours["ok"]) >= 4.5             # the selected tab
     assert len({colours[f"topo-v{i}"] for i in range(topology.VLAN_COLOURS)}) == topology.VLAN_COLOURS
 
 
