@@ -275,7 +275,7 @@ def test_mcp_connector_and_alerts(monkeypatch):
 
 def test_dropped_console_window_is_not_a_failed_task(monkeypatch):
     now = int(time.time())
-    row = {"node": "a", "id": "", "user": "root@pam", "starttime": now - 60, "endtime": now - 50}
+    row = {"upid": "UPID:a:1", "node": "a", "id": "", "user": "root@pam", "starttime": now - 60, "endtime": now - 50}
     tasks = [{**row, "type": "vncshell", "status": "command '/usr/bin/termproxy 5900' failed: exit code 1"},
              {**row, "type": "vncproxy", "status": "connection timed out"},
              {**row, "type": "qmigrate", "id": "100", "status": "migration aborted"}]
