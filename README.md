@@ -438,7 +438,7 @@ Without that line Compose would start a new `labsight` project with empty volume
 
 ## History
 
-Labsight keeps its own history in `history.db` (SQLite) in the `dash_data` volume: every sample for 7 days, 5-minute averages with min and max for 90 days, hourly averages for 2 years, and no more than 500 MB (the oldest data goes first, and an alert says so). Keys and labels are names only; event text has addresses removed. Node and guest CPU, memory and network are read from Proxmox's RRD instead, so they go back as far as Proxmox keeps them, even before Labsight was installed.
+Labsight keeps its own history in `history.db` (SQLite) in the `dash_data` volume: every sample for 7 days, 5-minute averages with min and max for 90 days, hourly averages for 2 years, and no more than 500 MB (the oldest data goes first, and an alert says so). Keys and labels are names only; event text has addresses removed. Node and guest CPU, memory and network are read from Proxmox's RRD instead, so they go back as far as Proxmox keeps them, even before Labsight was installed. Storage use is recorded by Labsight, and Proxmox's RRD (up to a year) fills in the time before that. A backup datastore on a NAS shows the whole NAS volume there, because that is what Proxmox sees; its own size is under PBS.
 
 Housekeeping runs by itself: rollups every hour, a consistent copy to `history-backup.db` at 00:45 (back up that file, not the live one) and a VACUUM at 03:30. A damaged `history.db` is moved aside on start and a new one begins. Tune or turn it off with the `history:` block (see the example); `history: {enabled: false}` stops recording but keeps the Proxmox charts.
 

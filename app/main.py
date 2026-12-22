@@ -45,7 +45,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 
 problems = settings.validate()
 if problems:
@@ -1066,12 +1066,57 @@ async def _pve_series(keys: list[str], start: float, end: float) -> list[dict]:
     return [x for p in parts for x in p]
 
 
+def _storage_metrics() -> dict[str, dict]:
+    """Storage charts by key, each with the place in Proxmox's RRD that has its past."""
+    px = (_cache.get("proxmox") or {}).get("data") or {}
+    online = {n.get("name") for n in px.get("nodes", []) if n.get("status") == "online"}
+    out: dict[str, dict] = {}
+    for s in px.get("storage", []):
+        base, name = history.storage_key(s)
+        for field, (label, unit) in proxmox.RRD_FIELDS["storage"].items():
+            key = f"{base}/{field}"
+            if key in out and out[key]["_node"] in online:      # shared storage: any node that is up will do
+                continue
+            out[key] = {"key": key, "label": f"{name} {label}", "unit": unit, "group": "Storage", "source": "proxmox",
+                        "_node": s.get("node"), "_storage": s.get("storage"), "_field": field}
+    return out
+
+
+async def _with_storage_past(series: list[dict], keys: list[str], start: float, end: float) -> list[dict]:
+    """Storage series start when Labsight did; put what Proxmox remembers from before in front."""
+    if not (settings.demo or lab.get("proxmox")):
+        return series
+    known, have = _storage_metrics(), {s["key"]: s for s in series}
+    frame = proxmox.rrd_frame(time.time() - start)
+
+    async def one(key: str) -> dict | None:
+        m, own = known[key], have.get(key)
+        points = own["points"] if own else []
+        if points and points[0][0] - start < max(900, (end - start) / 50):
+            return own                                          # recorded from the start of the range
+        try:
+            rows = (demo.rrd("storage", key.rsplit("/", 1)[0], frame) if settings.demo else
+                    await proxmox.fetch_rrd(lab["proxmox"], "storage", m["_node"], frame=frame, storage=m["_storage"]))
+        except ConnectorError as exc:
+            log.info("history: no storage past from Proxmox (%s)", exc)
+            return own or {**{k: v for k, v in m.items() if k[0] != "_"}, "points": [], "error": str(exc)}
+        older = [[int(r["time"]), round(v, 3), None, None] for r in rows
+                 if start <= r["time"] <= end and (v := proxmox.rrd_value("storage", m["_field"], r)) is not None]
+        merged = history.extend_back(points, older)
+        source = own["source"] if own and len(merged) == len(points) else "proxmox+labsight" if points else "proxmox"
+        return {**{k: v for k, v in m.items() if k[0] != "_"}, "source": source, "points": merged}
+
+    wanted = [k for k in keys if k in known]
+    done = {s["key"]: s for s in await asyncio.gather(*(one(k) for k in wanted)) if s}
+    return [s for s in series if s["key"] not in done] + list(done.values())
+
+
 async def _history(keys: list[str], start: float, end: float) -> dict:
     keys = list(dict.fromkeys(k for k in keys if k))[:12]
     pve = [k for k in keys if k.startswith("pve/node/") or k.startswith("pve/guest/")]
     own = [k for k in keys if k not in pve]
     local = await asyncio.to_thread(history_store.series, own, start, end) if history_store and own else {"series": []}
-    series = local["series"] + await _pve_series(pve, start, end)
+    series = await _with_storage_past(local["series"], own, start, end) + await _pve_series(pve, start, end)
     order = {k: i for i, k in enumerate(keys)}
     series.sort(key=lambda x: order.get(x["key"], 99))
     for x in series:
@@ -1087,7 +1132,9 @@ def _split_keys(keys: str) -> list[str]:
 async def history_metrics() -> dict:
     await _refresh(False)
     own = await asyncio.to_thread(history_store.metrics) if history_store else []
-    return {"enabled": bool(history_store), "metrics": own + _pve_metrics(),
+    have = {m["key"] for m in own}
+    storage = [{k: v for k, v in m.items() if k[0] != "_"} for key, m in _storage_metrics().items() if key not in have]
+    return {"enabled": bool(history_store), "metrics": own + storage + _pve_metrics(),
             "status": history_store.status if history_store else None}
 
 

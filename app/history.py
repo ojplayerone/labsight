@@ -3,6 +3,7 @@
 Two kinds of history:
 - Proxmox already keeps CPU, memory, disk and network per node and guest (its RRD), so those charts are
   read from Proxmox on demand (connectors/proxmox.fetch_rrd) and nothing is stored here.
+- Storage use is recorded here, and Proxmox's RRD fills in the time before Labsight started recording.
 - Everything else Labsight sees (UPS, storage and datastore use, disk temperatures and wear, service and
   website response times, container and alert counts) is sampled into SQLite in DASH_DATA_DIR/history.db,
   plus a timeline of events (alerts raised and cleared, backups, migrations, reboots, network events).
@@ -319,6 +320,24 @@ def _pct(a: object, b: object) -> float | None:
     return a / b * 100 if isinstance(a, (int, float)) and isinstance(b, (int, float)) and b else None
 
 
+def storage_key(s: dict) -> tuple[str, str]:
+    """(key without the field, label) of one Proxmox storage: one series per node, or one in all when it is shared."""
+    name, node = s.get("storage"), s.get("node")
+    return (f"storage/{name}", str(name)) if s.get("shared") else (f"storage/{name}/{node}", f"{name} ({node})")
+
+
+def extend_back(own: list[list], older: list[list]) -> list[list]:
+    """Labsight's own points, with older ones from Proxmox in front, thinned to about MAX_POINTS."""
+    first = own[0][0] if own else math.inf
+    pts = [p for p in older if p[0] < first]
+    size = math.ceil(len(pts) / MAX_POINTS) if pts else 1
+    if size > 1:
+        groups = [pts[i:i + size] for i in range(0, len(pts), size)]
+        pts = [[g[0][0], round(sum(p[1] for p in g) / len(g), 3), min(p[1] for p in g), max(p[1] for p in g)]
+               for g in groups]
+    return pts + own
+
+
 def _num(x: object) -> float | None:
     return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
@@ -342,8 +361,7 @@ def samples(cache: dict, done: dict[str, float]) -> list[tuple[str, str, str, st
         out.append(("pve/nodes_online", "Nodes online", "count", "Proxmox",
                     sum(1 for n in px.get("nodes", []) if n.get("status") == "online")))
         for s in px.get("storage", []):
-            name = f"{s.get('storage')} ({s.get('node')})" if not s.get("shared") else str(s.get("storage"))
-            key = f"storage/{s.get('storage')}" + ("" if s.get("shared") else f"/{s.get('node')}")
+            key, name = storage_key(s)
             out.append((f"{key}/used_pct", f"{name} used", "%", "Storage", _pct(s.get("disk"), s.get("maxdisk"))))
             out.append((f"{key}/used", f"{name} used", "B", "Storage", _num(s.get("disk"))))
     if pb := fresh("pbs"):

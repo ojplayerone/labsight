@@ -204,7 +204,7 @@ export function createCharts({ h, bytes, ago }) {
           return h("div", { class: "hist-chart" }, h("div", { class: "hist-unit tiny muted", text: unitName(unit) }), host);
         }));
         for (const [host, unit, list] of plots) drawChart(uPlot, host, unit, list, ev.events || [], height, [d.from, d.to]);
-        const sources = [...new Set(series.map((s) => (s.source === "proxmox" ? "Proxmox" : "Labsight")))].join(" and ");
+        const sources = ["Proxmox", "Labsight"].filter((x) => series.some((s) => (s.source || "labsight").includes(x.toLowerCase()))).join(" and ");
         const n = (ev.events || []).length;
         foot.textContent = `${sources} history${showEvents && n ? ` · ${n} event${n === 1 ? "" : "s"} marked` : ""} · drag across a chart to zoom, double-click to reset`;
       } catch (e) {

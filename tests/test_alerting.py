@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app import alerting, auth
 from app.alerting import AlertState, Notifier, alert_id, build_messages
+from app.connectors import proxmox
 from app.main import app
 
 HDR = {"X-Requested-With": "homelab-dashboard"}
@@ -270,3 +271,23 @@ def test_mcp_connector_and_alerts(monkeypatch):
     assert [(a["level"], a["source"]) for a in main._alerts()] == [("warning", "mcp")]
     monkeypatch.setattr(main, "_cache", {"mcp": {"ok": False, "error": "connection refused", "data": None}})
     assert [a["level"] for a in main._alerts()] == ["warning"]
+
+
+def test_dropped_console_window_is_not_a_failed_task(monkeypatch):
+    now = int(time.time())
+    row = {"node": "a", "id": "", "user": "root@pam", "starttime": now - 60, "endtime": now - 50}
+    tasks = [{**row, "type": "vncshell", "status": "command '/usr/bin/termproxy 5900' failed: exit code 1"},
+             {**row, "type": "vncproxy", "status": "connection timed out"},
+             {**row, "type": "qmigrate", "id": "100", "status": "migration aborted"}]
+    api = {"cluster/status": [{"type": "node", "name": "a", "online": 1}], "cluster/resources": [],
+           "cluster/ha/status/current": [], "cluster/tasks": tasks}
+
+    def answer(req):
+        path = req.url.path.removeprefix("/api2/json/")
+        return httpx.Response(200 if path in api else 403, json={"data": api.get(path)})
+
+    monkeypatch.setattr(proxmox, "client", lambda url, headers=None, verify=True: httpx.AsyncClient(
+        base_url=url, transport=httpx.MockTransport(answer)))
+    d = asyncio.run(proxmox.fetch({"url": "https://pve.example", "token": "x"}))
+    assert [t["type"] for t in d["failed_tasks"]] == ["qmigrate"]
+    assert "vncshell" in {t["type"] for t in d["recent_tasks"]}               # still in the task list

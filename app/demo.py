@@ -465,12 +465,19 @@ def _shape(seed: float, t: float, base: float, amp: float, noise: float = 0.0) -
     return base + amp * (0.7 * day + 0.3 * week) + noise * jitter
 
 
+def _filling(age_days: float) -> float:
+    """Share of today's storage use at some age: about 0.6 % less per day, never below a fifth."""
+    return max(0.2, 1 - age_days * 0.006)
+
+
 def history_value(key: str, unit: str, now_value: float, t: float) -> float:
     """A believable past value for a metric, ending at today's demo value: storage grows, the rest wobbles."""
     seed = sum(map(ord, key)) % 23
     age_days = (time.time() - t) / 86400
     if unit == "bool":
         return 0.0 if key.startswith("service/") and seed % 5 == 0 and 4.30 < age_days < 4.33 else now_value
+    if key.startswith("storage/"):
+        return now_value * _filling(age_days)
     if key.endswith("/used_pct"):
         return max(0.0, now_value - age_days * (0.05 + seed % 4 * 0.12) + _shape(seed, t, 0, 0.2))
     if key.endswith("/used"):
@@ -528,10 +535,16 @@ def seed_history(store, current: list[tuple], days: int = 30) -> None:  # noqa: 
 
 
 def rrd(kind: str, name: str, frame: str) -> list[dict]:
-    """Proxmox-style RRD rows for a demo node or guest."""
+    """Proxmox-style RRD rows for a demo node or guest, or for a storage (name: its history key, without the field)."""
     span = {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 31 * 86400, "year": 366 * 86400}[frame]
     step = span / 70
     now = time.time()
+    if kind == "storage":
+        _, sid, *node = name.split("/")
+        s = next(x for x in proxmox()["storage"] if x["storage"] == sid and (not node or x["node"] == node[0]))
+        # The demo lab is 200 days old: no data before that, like a pool that was created then.
+        return [{"time": int(t), "total": s["maxdisk"], "used": s["disk"] * _filling((now - t) / 86400)}
+                for t in (now - span + i * step for i in range(70)) if now - t < 200 * 86400]
     seed = sum(map(ord, name)) % 17
     rows = []
     for i in range(70):

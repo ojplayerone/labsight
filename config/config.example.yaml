@@ -116,7 +116,7 @@ api:                                      # optional read-only API for labsight-
                                           # the token itself is DASH_API_TOKEN in .env
 
 # History page and chart buttons (2.0.0). On by default; Proxmox CPU, memory and network come from
-# Proxmox's own RRD, everything else is sampled into dash_data/history.db (names only, no addresses).
+# Proxmox's own RRD, which also has storage use from before Labsight; everything else is sampled into dash_data/history.db (names only, no addresses).
 #history:
 #  enabled: true
 #  sample_seconds: 60                     # how often Labsight records a sample

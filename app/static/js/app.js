@@ -1282,7 +1282,9 @@ VIEW_FN.compute = () => {
       limitsNote("node")),
     section("Storage", null, sortGrid("compute:storage", h("div", { class: "grid g-3" }, Object.entries(byStore).map(([name, list]) =>
       keyed(h("div", { class: "card" },
-        h("div", { class: "card-title" }, icon("disk"), name, h("span", { class: "sub", text: list[0].shared ? "shared" : list[0].plugin || "" })),
+        h("div", { class: "card-title" }, icon("disk"), name, h("span", { class: "sub", text: list[0].shared ? "shared" : list[0].plugin || "" }),
+          hist.button(name, (list[0].shared ? [`storage/${name}`] : list.map((s) => `storage/${name}/${s.node}`))
+            .flatMap((k) => [`${k}/used_pct`, `${k}/used`]).slice(0, 12), "")),
         h("div", { class: "stack" }, list.map((s) => h("div", {},
           h("div", { class: "meter-label" }, h("span", { text: s.shared ? "all nodes" : s.node }), h("b", { text: `${bytes(s.disk)} / ${bytes(s.maxdisk)}` })),
           meter(frac(s.disk, s.maxdisk), undefined, 0.75, 0.85))))), name))))),

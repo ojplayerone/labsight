@@ -24,6 +24,10 @@ CAUSES = (
 _prev: dict[str, tuple[float, dict]] = {}
 _COUNTERS = ("diskread", "diskwrite", "netin", "netout")
 
+# Console windows in the web UI. They "fail" whenever a browser tab or the network drops, which says nothing about
+# the lab, so they never raise an alert (the task list still shows them).
+CONSOLE_TASKS = {"vncshell", "vncproxy", "termproxy", "spiceshell", "spiceproxy"}
+
 
 # Slow-changing details for the topology page: read every 5 minutes, not on every refresh.
 _SLOW_TTL = 300
@@ -125,7 +129,8 @@ async def fetch(cfg: dict) -> dict:
 
         day_ago = time.time() - 86400
         failed = [t for t in tasks
-                  if t.get("endtime") and t.get("status") not in (None, "OK") and t.get("starttime", 0) > day_ago
+                  if t.get("type") not in CONSOLE_TASKS
+                  and t.get("endtime") and t.get("status") not in (None, "OK") and t.get("starttime", 0) > day_ago
                   and not str(t.get("status", "")).startswith("WARNINGS")][:20]
 
         async def cause(t: dict) -> str | None:
@@ -396,6 +401,7 @@ RRD_FIELDS = {
              "netin": ("Network in", "B/s"), "netout": ("Network out", "B/s")},
     "guest": {"cpu": ("CPU", "%"), "mem": ("Memory", "%"), "netin": ("Network in", "B/s"),
               "netout": ("Network out", "B/s"), "diskread": ("Disk read", "B/s"), "diskwrite": ("Disk write", "B/s")},
+    "storage": {"used_pct": ("used", "%"), "used": ("used", "B")},
 }
 RRD_FRAMES = (("hour", 3600), ("day", 86400), ("week", 7 * 86400), ("month", 31 * 86400), ("year", 366 * 86400))
 _RRD_CACHE: dict[str, tuple[float, list[dict]]] = {}
@@ -420,6 +426,11 @@ def rrd_value(kind: str, field: str, row: dict) -> float | None:
         return v * 100 if v is not None else None
     if field == "load":
         return num("loadavg")
+    if kind == "storage":
+        used, total = num("used"), num("total")
+        if used is None or not total:           # an unreachable storage reports 0 of 0: a gap, not an empty disk
+            return None
+        return used / total * 100 if field == "used_pct" else used
     if field == "mem":
         used, total = (num("memused"), num("memtotal")) if kind == "node" else (num("mem"), num("maxmem"))
         return used / total * 100 if used is not None and total else None
@@ -427,13 +438,16 @@ def rrd_value(kind: str, field: str, row: dict) -> float | None:
 
 
 async def fetch_rrd(cfg: dict, kind: str, node: str, vmid: int | None = None, guest_type: str = "qemu",
-                    frame: str = "day") -> list[dict]:
-    """Raw RRD rows (time + fields) for a node or a guest, cached for a minute."""
+                    frame: str = "day", storage: str = "") -> list[dict]:
+    """Raw RRD rows (time + fields) for a node, a guest or a storage on a node, cached for a minute."""
     require(cfg, "url", "token")
     if not _NAME.match(node) or frame not in dict(RRD_FRAMES) or guest_type not in ("qemu", "lxc"):
         raise ConnectorError("bad history request")
+    if kind == "storage" and not _NAME.match(storage):
+        raise ConnectorError("bad history request")
     base = f"/api2/json/nodes/{node}"
-    path = f"{base}/rrddata" if kind == "node" else f"{base}/{guest_type}/{int(vmid or 0)}/rrddata"
+    path = (f"{base}/rrddata" if kind == "node" else f"{base}/storage/{storage}/rrddata" if kind == "storage"
+            else f"{base}/{guest_type}/{int(vmid or 0)}/rrddata")
     key = f"{path}:{frame}"
     hit = _RRD_CACHE.get(key)
     if hit and time.time() - hit[0] < 60:

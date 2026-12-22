@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-22
+### Added
+- **Storage history from before Labsight.** Storage charts now start with what Proxmox remembers (up to a year) and continue with Labsight's own samples. The same read-only token is enough. Also in the machine API, so labsight-mcp gets it without an update.
+- A chart button on the storage cards of the Proxmox page.
+
+### Fixed
+- A Proxmox console window that lost its connection no longer raises a "task failed" alert. Failed backups, migrations and every other task still do.
+
 ## [2.0.1] - 2026-12-22
 ### Fixed
 - **Topology follows the theme.** The page stayed dark in light mode; it now has a light version, and switching the theme redraws the map at once. The hardware drawings look the same in both.

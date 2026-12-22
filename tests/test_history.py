@@ -1,11 +1,13 @@
 """History (2.0.0): the SQLite store, what gets recorded, events, forecasts and the APIs. Fake data only."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import sqlite3
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -202,6 +204,42 @@ def test_rrd_values_and_frames():
         "hour", "hour", "day", "week", "month", "year"]
 
 
+def test_storage_rrd_values():
+    row = {"used": 25, "total": 100}
+    assert proxmox.rrd_value("storage", "used_pct", row) == 25 and proxmox.rrd_value("storage", "used", row) == 25
+    # A storage that was offline reports nothing or 0 of 0: a gap in the chart, not an empty disk.
+    assert proxmox.rrd_value("storage", "used", {"used": 0, "total": 0}) is None
+    assert proxmox.rrd_value("storage", "used_pct", {"time": 1}) is None
+
+
+def test_extend_back_never_overlaps_and_thins():
+    own = [[1000, 5, 4, 6], [1060, 5, 4, 6]]
+    older = [[t, 1.0, None, None] for t in (800, 900, 1000, 1030)]
+    assert [p[0] for p in history.extend_back(own, older)] == [800, 900, 1000, 1060]
+    assert history.extend_back(own, []) == own and history.extend_back([], older) == older
+    many = history.extend_back([], [[i, float(i), None, None] for i in range(1440)])
+    assert len(many) == 720 and many[0] == [0, 0.5, 0.0, 1.0]
+
+
+def test_storage_rrd_request(monkeypatch):
+    asked = []
+
+    def answer(request):
+        asked.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(200, json={"data": [{"time": 1, "used": 1, "total": 2}, {"time": None}]})
+
+    monkeypatch.setattr(proxmox, "client", lambda url, headers=None, verify=True: httpx.AsyncClient(
+        base_url=url, transport=httpx.MockTransport(answer)))
+    monkeypatch.setattr(proxmox, "_RRD_CACHE", {})
+    cfg = {"url": "https://pve.test", "token": "x"}
+    rows = asyncio.run(proxmox.fetch_rrd(cfg, "storage", "pve1", frame="year", storage="tank-zfs"))
+    assert rows == [{"time": 1, "used": 1, "total": 2}]
+    assert asked == [("/api2/json/nodes/pve1/storage/tank-zfs/rrddata", {"timeframe": "year", "cf": "AVERAGE"})]
+    for bad in ("", "../x", "a/b"):
+        with pytest.raises(proxmox.ConnectorError):
+            asyncio.run(proxmox.fetch_rrd(cfg, "storage", "pve1", storage=bad))
+
+
 # ---------------------------------------------------------------- API
 @pytest.fixture()
 def client(monkeypatch):
@@ -260,3 +298,45 @@ def test_machine_api_history_is_address_free(client):
     assert d.status_code == 200 and d.json()["series"]
     assert not ADDR.search(json.dumps(m)) and not ADDR.search(d.text)
     assert client.get("/api/v1/history?range=24h&start=5&end=1", headers=AUTH).status_code == 400
+
+
+def _storage(node="pve1", shared=False, name="tank", status="online"):
+    return {"nodes": [{"name": "pve1", "status": status}, {"name": "pve2", "status": "online"}],
+            "storage": [{"storage": name, "node": node, "shared": shared}, {"storage": name, "node": "pve2",
+                                                                            "shared": shared}]}
+
+
+def test_shared_storage_asks_a_node_that_is_up(monkeypatch):
+    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage(shared=True, status="offline")})
+    m = main._storage_metrics()
+    assert set(m) == {"storage/tank/used_pct", "storage/tank/used"} and m["storage/tank/used"]["_node"] == "pve2"
+    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage()})
+    assert "storage/tank/pve1/used" in main._storage_metrics() and "storage/tank/pve2/used" in main._storage_metrics()
+
+
+def test_storage_chart_continues_proxmox_with_own_samples(client):
+    login(client)
+    key = "storage/tank/pve1/used_pct"
+    now = time.time()
+    main.history_store.write([(key, "tank (pve1) used", "%", "Storage", 17.0)], now - 600)
+    got = client.get(f"/api/history?range=1y&keys={key}").json()["series"][0]
+    times = [p[0] for p in got["points"]]
+    assert got["source"] in ("proxmox", "proxmox+labsight") and times == sorted(set(times))
+    assert now - times[0] > 100 * 86400                                       # long before Labsight's first sample
+    assert not [k for k in got if k.startswith("_")]
+    shared = client.get("/api/v1/history?range=90d&keys=storage/nas-files/used", headers=AUTH).json()["series"][0]
+    assert shared["points"] and "proxmox" in shared["source"]
+
+
+def test_storage_chart_survives_a_refusal(client, monkeypatch):
+    async def refuse(*a, **k):
+        raise proxmox.ConnectorError("permission denied")
+    monkeypatch.setattr(main.settings, "demo", False)
+    monkeypatch.setitem(main.lab, "proxmox", {"url": "https://pve.test", "token": "x"})
+    monkeypatch.setattr(proxmox, "fetch_rrd", refuse)
+    now, key = time.time(), "storage/tank/pve1/used"
+    own = {"key": key, "label": "l", "unit": "B", "group": "Storage", "source": "labsight",
+           "points": [[int(now), 1, 1, 1]]}
+    assert asyncio.run(main._with_storage_past([own], [key], now - 86400, now)) == [own]
+    alone = asyncio.run(main._with_storage_past([], [key], now - 86400, now))
+    assert alone[0]["points"] == [] and alone[0]["error"] == "permission denied"
