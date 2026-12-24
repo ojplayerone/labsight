@@ -306,12 +306,40 @@ def _storage(node="pve1", shared=False, name="tank", status="online"):
                                                                             "shared": shared}]}
 
 
-def test_shared_storage_asks_a_node_that_is_up(monkeypatch):
-    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage(shared=True, status="offline")})
-    m = main._storage_metrics()
-    assert set(m) == {"storage/tank/used_pct", "storage/tank/used"} and m["storage/tank/used"]["_node"] == "pve2"
-    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage()})
-    assert "storage/tank/pve1/used" in main._storage_metrics() and "storage/tank/pve2/used" in main._storage_metrics()
+def test_shared_storage_asks_the_nodes_that_are_up(monkeypatch):
+    def nodes(**kw):
+        monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage(**kw)})
+        return {k: m["_nodes"] for k, m in main._storage_metrics().items() if k.endswith("/used")}
+    assert nodes(shared=True) == {"storage/tank/used": ["pve1", "pve2"]}
+    assert nodes(shared=True, status="offline") == {"storage/tank/used": ["pve2"]}
+    assert nodes() == {"storage/tank/pve1/used": ["pve1"], "storage/tank/pve2/used": ["pve2"]}
+    assert nodes(status="offline")["storage/tank/pve1/used"] == ["pve1"]      # nobody else has it
+
+
+def _shared_past(monkeypatch, records):
+    async def fetch(cfg, kind, node, frame="day", storage=""):
+        x = records[node]
+        if isinstance(x, Exception):
+            raise x
+        return [{"time": t, "used": u, "total": 100} for t, u in x]
+    monkeypatch.setattr(main.settings, "demo", False)
+    monkeypatch.setitem(main.lab, "proxmox", {"url": "https://pve.test", "token": "x"})
+    monkeypatch.setattr(proxmox, "fetch_rrd", fetch)
+    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": _storage(shared=True)})
+    s = asyncio.run(main._with_storage_past([], ["storage/tank/used"], 0, 1000))[0]
+    return [p[:2] for p in s["points"]], s
+
+
+def test_shared_storage_uses_the_longest_record_and_fills_its_gaps(monkeypatch):
+    refused = proxmox.ConnectorError("permission denied")
+    # pve1 is first in the list but was installed later; pve2 was down at 300 and reported nothing at 100
+    pts, s = _shared_past(monkeypatch, {"pve1": [(300, 31), (400, 41)], "pve2": [(100, None), (200, 20), (400, 40)]})
+    assert pts == [[200, 20], [300, 31], [400, 40]]
+    assert s["source"] == "proxmox" and not [k for k in s if k.startswith("_")]
+    assert _shared_past(monkeypatch, {"pve1": refused, "pve2": [(200, 20)]})[0] == [[200, 20]]
+    assert _shared_past(monkeypatch, {"pve1": [], "pve2": [(200, 20)]})[0] == [[200, 20]]
+    pts, s = _shared_past(monkeypatch, {"pve1": refused, "pve2": refused})
+    assert pts == [] and s["error"] == "permission denied"
 
 
 def test_storage_chart_continues_proxmox_with_own_samples(client):

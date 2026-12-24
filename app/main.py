@@ -58,7 +58,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 problems = settings.validate()
 if problems:
@@ -1099,7 +1099,7 @@ async def _pve_series(keys: list[str], start: float, end: float) -> list[dict]:
 
 
 def _storage_metrics() -> dict[str, dict]:
-    """Storage charts by key, each with the place in Proxmox's RRD that has its past."""
+    """Storage charts by key, each with the nodes whose RRD has its past (several for shared storage)."""
     px = (_cache.get("proxmox") or {}).get("data") or {}
     online = {n.get("name") for n in px.get("nodes", []) if n.get("status") == "online"}
     out: dict[str, dict] = {}
@@ -1107,11 +1107,34 @@ def _storage_metrics() -> dict[str, dict]:
         base, name = history.storage_key(s)
         for field, (label, unit) in proxmox.RRD_FIELDS["storage"].items():
             key = f"{base}/{field}"
-            if key in out and out[key]["_node"] in online:      # shared storage: any node that is up will do
-                continue
-            out[key] = {"key": key, "label": f"{name} {label}", "unit": unit, "group": "Storage", "source": "proxmox",
-                        "_node": s.get("node"), "_storage": s.get("storage"), "_field": field}
+            m = out.setdefault(key, {"key": key, "label": f"{name} {label}", "unit": unit, "group": "Storage",
+                                     "source": "proxmox", "_nodes": [], "_storage": s.get("storage"), "_field": field})
+            if s.get("node") not in m["_nodes"]:
+                m["_nodes"].append(s.get("node"))
+    for m in out.values():                                      # don't wait for nodes that are down
+        m["_nodes"] = [n for n in m["_nodes"] if n in online] or m["_nodes"]
     return out
+
+
+async def _storage_past(m: dict, frame: str) -> list[dict]:
+    """What Proxmox remembers of one storage. Every node keeps its own record of a shared storage, from the day
+    the node was installed: take the longest one and fill its gaps (reboots) from the others."""
+    if settings.demo:
+        return demo.rrd("storage", m["key"].rsplit("/", 1)[0], frame)
+    got = await asyncio.gather(*(proxmox.fetch_rrd(lab["proxmox"], "storage", n, frame=frame, storage=m["_storage"])
+                                 for n in m["_nodes"]), return_exceptions=True)
+    for x in got:
+        if isinstance(x, BaseException) and not isinstance(x, ConnectorError):
+            raise x
+    records = [[r for r in x if proxmox.rrd_value("storage", m["_field"], r) is not None]
+               for x in got if not isinstance(x, BaseException)]
+    if not records:                                             # no node answered
+        raise got[0] if got else ConnectorError("no node has this storage")
+    rows: dict[int, dict] = {}
+    for rec in sorted((x for x in records if x), key=lambda x: x[0]["time"]):
+        for row in rec:
+            rows.setdefault(int(row["time"]), row)
+    return [rows[t] for t in sorted(rows)]
 
 
 async def _with_storage_past(series: list[dict], keys: list[str], start: float, end: float) -> list[dict]:
@@ -1127,8 +1150,7 @@ async def _with_storage_past(series: list[dict], keys: list[str], start: float, 
         if points and points[0][0] - start < max(900, (end - start) / 50):
             return own                                          # recorded from the start of the range
         try:
-            rows = (demo.rrd("storage", key.rsplit("/", 1)[0], frame) if settings.demo else
-                    await proxmox.fetch_rrd(lab["proxmox"], "storage", m["_node"], frame=frame, storage=m["_storage"]))
+            rows = await _storage_past(m, frame)
         except ConnectorError as exc:
             log.info("history: no storage past from Proxmox (%s)", exc)
             return own or {**{k: v for k, v in m.items() if k[0] != "_"}, "points": [], "error": str(exc)}

@@ -489,7 +489,7 @@ def network_events(rows: list[dict]) -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------- forecast (used by 2.1.0 alerts; tested now)
+# ---------------------------------------------------------------- forecast (for the 2.2.0 alerts; tested now)
 def forecast_full(points: list[list[float]], limit: float = 100.0, min_days: float = 3.0) -> float | None:
     """When a growing series reaches `limit`, by a least-squares line. None if flat, shrinking or too short."""
     pts = [(p[0], p[1]) for p in points if p[1] is not None]
