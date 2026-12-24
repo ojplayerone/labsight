@@ -6,6 +6,7 @@ import json
 import pytest
 
 from app import main
+from app.connectors.base import ConnectorError
 
 TOKEN = "t" * 40
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -98,6 +99,37 @@ def test_task_log_refused_when_api_off(monkeypatch):
 def test_task_log_rejects_garbage(client):
     for bad in ("../../etc", "UPID:../etc", "UPID:pve1:zz:0:0:vzdump:1:root@pam:"):
         assert client.get("/api/v1/task-log", params={"upid": bad}, headers=AUTH).status_code == 400, bad
+
+
+def test_machine_api_errors_are_fixed_texts(client, monkeypatch, caplog):
+    """The caller hears which source failed and roughly why; paths and details stay in Labsight's log."""
+    upid = "UPID:pve1:0000AAAA:0000BBBB:6700CCCC:vzdump:100:root@pam:"
+    monkeypatch.setattr(main.settings, "demo", False)
+    monkeypatch.setitem(main.lab, "proxmox", {"url": "https://pve.test", "token": "x"})
+    monkeypatch.setitem(main.lab, "unifi", {"url": "https://unifi.test", "api_key": "x"})
+    monkeypatch.setitem(main.lab, "api", {"network_events": True})
+    monkeypatch.setitem(main._cache, "proxmox", {"ok": True, "data": {"nodes": [{"name": "pve1"}]}})
+    path = "/api2/json/nodes/pve1/tasks"
+    said = {}
+
+    async def fail(*a, **k):
+        raise ConnectorError(said["text"])
+    monkeypatch.setattr(main.proxmox, "fetch_task_log", fail)
+    monkeypatch.setattr(main.unifi, "fetch_events", fail)
+    for text, want in ((f"HTTP 403 on {path}: check the token and its permissions", "refused the request"),
+                       (f"timeout calling {path}", "can't be reached"),
+                       ("connection refused or host unreachable", "can't be reached"),
+                       ("ReadTimeout reading the UniFi system log", "can't be reached"),
+                       (f"HTTP 500 on {path}", "no usable answer")):
+        said["text"] = text
+        for url, name in ((f"/api/v1/task-log?upid={upid}", "Proxmox"), ("/api/v1/network-events", "UniFi")):
+            r = client.get(url, headers=AUTH)
+            detail = r.json()["detail"]
+            assert r.status_code == 502 and detail.startswith(name) and want in detail and path not in detail
+        assert text in caplog.text
+    other = upid.replace("pve1", "elsewhere")
+    r = client.get(f"/api/v1/task-log?upid={other}", headers=AUTH)
+    assert r.status_code == 400 and r.json()["detail"] == "unknown node in task id"
 
 
 def test_task_log_post_not_allowed(client):

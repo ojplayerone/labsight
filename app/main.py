@@ -58,7 +58,7 @@ log = logging.getLogger("labsight")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 STATIC = Path(__file__).parent / "static"
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 
 problems = settings.validate()
 if problems:
@@ -1633,10 +1633,9 @@ async def passkey_login_start(request: Request) -> Response:
     wait = auth.is_locked(_client_ip(request))
     if wait:
         return JSONResponse({"detail": f"Too many attempts. Try again in {wait // 60 + 1} min."}, status_code=429)
-    try:
-        rid, options = passkeys.login_options()
-    except ValueError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+    if not passkeys.enabled:
+        return JSONResponse({"detail": "No passkeys are set up."}, status_code=400)
+    rid, options = passkeys.login_options()
     return JSONResponse({"id": rid, "options": options})
 
 
@@ -1724,6 +1723,19 @@ async def api_summary(request: Request) -> Response:
     ))
 
 
+def _source_failed(name: str, exc: ConnectorError) -> JSONResponse:
+    """What a machine client hears when a source fails: a fixed text. The detail goes to Labsight's own log."""
+    log.warning("machine API: %s: %s", name, exc)
+    text = str(exc)
+    if "HTTP 401" in text or "HTTP 403" in text:
+        why = "refused the request: check the token and its permissions"
+    elif "timeout" in text.lower() or "unreachable" in text or "ConnectError" in text:
+        why = "can't be reached"
+    else:
+        why = "gave no usable answer (details in Labsight's log)"
+    return JSONResponse({"detail": f"{name} {why}"}, status_code=502)
+
+
 @app.get("/api/v1/task-log")
 async def api_task_log(request: Request, upid: str = "", lines: int = 150) -> Response:
     """The status and last lines of one Proxmox task, by UPID (from recent_tasks in the summary).
@@ -1731,7 +1743,8 @@ async def api_task_log(request: Request, upid: str = "", lines: int = 150) -> Re
     if refused := await _api_refused(request):
         return refused
     lines = max(10, min(int(lines), 300))
-    if not proxmox.UPID_RE.match(upid):
+    task = proxmox.UPID_RE.match(upid)
+    if not task:
         return JSONResponse({"detail": "not a valid task id (UPID)"}, status_code=400)
     try:
         if settings.demo:
@@ -1740,9 +1753,11 @@ async def api_task_log(request: Request, upid: str = "", lines: int = 150) -> Re
             if not lab.get("proxmox"):
                 return JSONResponse({"detail": "Proxmox is not configured"}, status_code=404)
             known = {n.get("name") for n in ((_cache.get("proxmox") or {}).get("data") or {}).get("nodes", [])}
+            if task.group(1) not in known:
+                return JSONResponse({"detail": "unknown node in task id"}, status_code=400)
             data = await proxmox.fetch_task_log(lab["proxmox"], upid, known, lines)
     except ConnectorError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=400 if "task id" in str(exc) else 502)
+        return _source_failed("Proxmox", exc)
     data["lines"] = [redact(x, 300) for x in data.get("lines", [])][-lines:]
     data["status"] = redact(data.get("status"), 200)
     return JSONResponse(data)
@@ -1768,7 +1783,7 @@ async def api_network_events(request: Request, hours: float = 24, match: str = "
                 return JSONResponse({"detail": "UniFi is not configured"}, status_code=404)
             events = await unifi.fetch_events(lab["unifi"], hours)
     except ConnectorError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=502)
+        return _source_failed("UniFi", exc)
     needle = match.strip().lower()[:80]
     rows = []
     for e in events:

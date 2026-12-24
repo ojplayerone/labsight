@@ -175,7 +175,8 @@ def test_off_without_a_host_name(tmp_path):
 
 
 def test_login_start_without_passkeys(client):
-    assert client.post("/api/passkey/login/start", headers=H).status_code == 400
+    r = client.post("/api/passkey/login/start", headers=H)
+    assert r.status_code == 400 and r.json() == {"detail": "No passkeys are set up."}
 
 
 def test_manifest_is_public(client):

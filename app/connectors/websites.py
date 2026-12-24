@@ -28,6 +28,7 @@ DEFAULT_HEADERS = ("content-security-policy", "strict-transport-security", "x-co
 def _cert_days(host: str, port: int = 443) -> dict:
     """Blocking: TLS handshake only, to read the certificate's expiry and issuer."""
     ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2            # Python's default too, but not on every build
     with socket.create_connection((host, port), timeout=5) as sock, \
             ctx.wrap_socket(sock, server_hostname=host) as tls:
         cert = tls.getpeercert()

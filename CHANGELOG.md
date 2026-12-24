@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.2] - 2026-12-24
+### Security
+- The website check states its minimum of TLS 1.2 itself instead of relying on Python's default.
+- The machine API answers with fixed error texts when Proxmox or UniFi fails, and passkey sign-in no longer passes on an internal message. The detail is in Labsight's log. The old texts were short and held no secrets; this closes four CodeQL alerts.
+
 ## [2.1.1] - 2026-12-24
 ### Fixed
 - **Shared storage shows its whole past.** Every Proxmox node keeps its own record of a shared storage, and Labsight read only the first node's, so the chart could start months late. It now asks every node that is up, uses the longest record and fills gaps (a node that was rebooting) from the others. One node that doesn't answer no longer empties the chart.
