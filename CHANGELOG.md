@@ -3,6 +3,10 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Fixed
+- The local certificate is valid for six days instead of 12 hours. After a renewal, a browser could show a date error for a moment. Only `deploy/Caddyfile` changes: `git pull`, then `docker compose up -d --force-recreate caddy`. The root certificate on your devices stays the same.
+
 ## [2.1.3] - 2026-12-27
 ### Changed
 - Updated dependencies: FastAPI 0.168.4, webauthn 3.1.0 (stricter checks when a passkey is added) and qrcode 8.3.1. No change in how Labsight works.

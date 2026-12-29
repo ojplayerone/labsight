@@ -7,7 +7,13 @@
 # The IP (DASH_HOST) and, optionally, a local name (DASH_NAME, e.g. labsight.home.arpa) for passkeys.
 https://{$DASH_HOST}:8443, https://{$DASH_NAME:localhost}:8443 {
 	# Certificate from Caddy's own local CA. Trust its root once on your devices (see README).
-	tls internal
+	# Six days instead of Caddy's 12 hours: after a renewal, a browser can keep using the old certificate for a while and
+	# show a date error until the page is reloaded. This way the old one is still valid then.
+	tls {
+		issuer internal {
+			lifetime 6d
+		}
+	}
 
 	# Only answer local / VPN addresses (space-separated CIDRs or "private_ranges").
 	@outside not remote_ip {$DASH_ALLOWED_NETS}
